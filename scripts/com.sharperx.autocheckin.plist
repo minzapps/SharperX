@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.sharperx.autocheckin</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/minz/AI_Apps/SharperX/scripts/auto-checkin.sh</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <array>
+    <dict>
+      <key>Hour</key>
+      <integer>19</integer>
+      <key>Minute</key>
+      <integer>30</integer>
+      <key>Weekday</key>
+      <integer>1</integer>
+    </dict>
+    <dict>
+      <key>Hour</key>
+      <integer>19</integer>
+      <key>Minute</key>
+      <integer>30</integer>
+      <key>Weekday</key>
+      <integer>2</integer>
+    </dict>
+    <dict>
+      <key>Hour</key>
+      <integer>19</integer>
+      <key>Minute</key>
+      <integer>30</integer>
+      <key>Weekday</key>
+      <integer>3</integer>
+    </dict>
+    <dict>
+      <key>Hour</key>
+      <integer>19</integer>
+      <key>Minute</key>
+      <integer>30</integer>
+      <key>Weekday</key>
+      <integer>4</integer>
+    </dict>
+    <dict>
+      <key>Hour</key>
+      <integer>19</integer>
+      <key>Minute</key>
+      <integer>30</integer>
+      <key>Weekday</key>
+      <integer>5</integer>
+    </dict>
+  </array>
+  <key>RunAtLoad</key>
+  <false/>
+  <key>StandardOutPath</key>
+  <string>/tmp/sharperx-autocheckin.log</string>
+  <key>StandardErrorPath</key>
+  <string>/tmp/sharperx-autocheckin.log</string>
+</dict>
+</plist>
