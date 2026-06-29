@@ -1,0 +1,10 @@
+name = "sharperx-daily-ping"
+main = "index.js"
+compatibility_date = "2025-04-01"
+
+[vars]
+TELEGRAM_BOT_TOKEN = ""
+TELEGRAM_CHAT_ID = ""
+
+[triggers]
+crons = ["0 2 * * 1-6", "0 14 * * 1-6"]
