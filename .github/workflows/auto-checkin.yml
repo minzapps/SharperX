@@ -2,8 +2,8 @@ name: Auto Check-in
 
 on:
   schedule:
-    # Mon-Fri 12:30 UTC = 7:30PM Vietnam (UTC+7)
-    - cron: '30 12 * * 1-5'
+    # Mon-Fri 14:45 UTC = 9:45PM Vietnam (UTC+7)
+    - cron: '45 14 * * 1-5'
   workflow_dispatch:  # allow manual trigger
 
 jobs:
