@@ -57,8 +57,9 @@ body {
 .week-label-nav {
   font-size: 14px;
   font-weight: 600;
-  min-width: 40px;
+  min-width: 80px;
   text-align: center;
+  line-height: 1.2;
 }
 
 .commit-summary {
@@ -508,6 +509,136 @@ body {
   font-weight: 600;
   margin-bottom: 4px;
   color: #e5e5e5;
+}
+
+.changelog-items {
+  border-top: 1px solid #2a2a2a;
+  padding: 6px 0;
+  margin-bottom: 4px;
+}
+
+.changelog-header {
+  font-size: 10px;
+  color: #666;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin-bottom: 4px;
+}
+
+.changelog-item {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 11px;
+  padding: 2px 0;
+  color: #aaa;
+}
+
+.changelog-type {
+  font-size: 9px;
+  font-weight: 600;
+  text-transform: uppercase;
+  min-width: 36px;
+}
+
+.changelog-type.type-added { color: #22c55e; }
+.changelog-type.type-fixed { color: #f59e0b; }
+.changelog-type.type-changed { color: #3b82f6; }
+.changelog-type.type-next { color: #888; }
+
+.changelog-desc {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.week-month-label {
+  display: block;
+  font-size: 9px;
+  color: #666;
+  font-weight: 400;
+  margin-top: 1px;
+}
+
+.project-changelog {
+  background: #1a1a1a;
+  border-radius: 12px;
+  padding: 16px;
+  min-width: 0;
+}
+
+.project-changelog-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.project-changelog-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: #e5e5e5;
+}
+
+.project-changelog-count {
+  font-size: 10px;
+  color: #666;
+}
+
+.project-changelog-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.project-changelog-item {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 11px;
+  padding: 2px 0;
+  color: #aaa;
+  border-bottom: 1px solid #222;
+}
+
+.project-changelog-item:last-child {
+  border-bottom: none;
+}
+
+.project-changelog-type {
+  font-size: 9px;
+  font-weight: 600;
+  text-transform: uppercase;
+  min-width: 36px;
+  flex-shrink: 0;
+}
+
+.project-changelog-type.type-added { color: #22c55e; }
+.project-changelog-type.type-fixed { color: #f59e0b; }
+.project-changelog-type.type-changed { color: #3b82f6; }
+.project-changelog-type.type-next { color: #888; }
+
+.project-changelog-desc {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-changelog-toggle {
+  background: transparent;
+  border: 1px solid #333;
+  color: #888;
+  padding: 3px 10px;
+  border-radius: 4px;
+  font-size: 10px;
+  cursor: pointer;
+  margin-top: 6px;
+  width: 100%;
+}
+
+.project-changelog-toggle:hover {
+  border-color: #555;
+  color: #ccc;
 }
 
 .features-section {

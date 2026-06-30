@@ -206,14 +206,16 @@ async function parseAllChangelogs(env) {
         [app.id, today]
       );
       const existingLines = new Set(existing.map(r => r.raw_line));
-      for (const entry of entries) {
-        if (existingLines.has(entry.raw_line)) continue;
-        await queryTurso(
-          env.TURSO_URL, env.tursoauthtoken,
-          `INSERT INTO changelog_entries (app_id, date, type, description, raw_line) VALUES (?, ?, ?, ?, ?)`,
-          [app.id, today, entry.type, entry.description, entry.raw_line]
-        );
+      const newEntries = entries.filter(e => !existingLines.has(e.raw_line));
+      if (newEntries.length === 0) continue;
+      // Batch INSERT with multi-row VALUES
+      const placeholders = newEntries.map(() => '(?, ?, ?, ?, ?)').join(', ');
+      const params = [];
+      for (const e of newEntries) {
+        params.push(app.id, today, e.type, e.description, e.raw_line);
       }
+      await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+        `INSERT INTO changelog_entries (app_id, date, type, description, raw_line) VALUES ${placeholders}`, params);
     } catch (err) {
       console.error(`${new Date().toISOString()} changelog error for ${app.name}: ${err.message}`);
     }
@@ -522,7 +524,23 @@ async function getDashboardData(env) {
     queryTurso(env.TURSO_URL, env.tursoauthtoken,
       `SELECT f.*, a.name as app_name FROM blindspot_flags f JOIN apps a ON f.app_id = a.id ORDER BY f.created_at DESC LIMIT 50`, [])
   ]);
-  return { checkins: checkins.rows, commits: commits.rows, changelog: changelog.rows, bugs: bugs.rows, goals: goals.rows, streaks: streaks.rows, flags: flags.rows };
+  const todayStr = new Date().toISOString().split('T')[0];
+  const dayOfWeek = new Date().getDay();
+  const monday = new Date(Date.now() - (dayOfWeek === 0 ? 6 : dayOfWeek - 1) * 86400000).toISOString().split('T')[0];
+  const featuresShipped = {};
+  const { rows: appIds } = await queryTurso(
+    env.TURSO_URL, env.tursoauthtoken, 'SELECT id, name FROM apps', []);
+  for (const app of appIds) {
+    const todayR = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+      "SELECT COUNT(*) as cnt FROM changelog_entries WHERE app_id = ? AND date = ?", [app.id, todayStr]);
+    const weekR = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+      "SELECT COUNT(*) as cnt FROM changelog_entries WHERE app_id = ? AND date >= ?", [app.id, monday]);
+    featuresShipped[app.name] = {
+      daily: parseInt((todayR.rows[0] || {}).cnt) || 0,
+      weekly: parseInt((weekR.rows[0] || {}).cnt) || 0
+    };
+  }
+  return { checkins: checkins.rows, commits: commits.rows, changelog: changelog.rows, bugs: bugs.rows, goals: goals.rows, streaks: streaks.rows, flags: flags.rows, featuresShipped };
 }
 
 async function getCompareAll(env) {

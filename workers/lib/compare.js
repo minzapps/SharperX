@@ -41,17 +41,21 @@ async function queryTurso(url, token, sql, params) {
 }
 
 export async function getDayMetrics(url, token, appId, date) {
-  const [checkins, commits] = await Promise.all([
+  const [checkins, commits, changelog] = await Promise.all([
     queryTurso(url, token,
       'SELECT focus_hours, bugs_found, bugs_fixed, goal_achieved, shipped FROM checkins WHERE app_id = ? AND date = ?',
       [appId, date]),
     queryTurso(url, token,
       "SELECT COUNT(*) as cnt, COALESCE(SUM(additions), 0) as additions, COALESCE(SUM(deletions), 0) as deletions FROM commits WHERE app_id = ? AND date(committed_at) = ?",
+      [appId, date]),
+    queryTurso(url, token,
+      "SELECT COUNT(*) as cnt FROM changelog_entries WHERE app_id = ? AND date = ?",
       [appId, date])
   ]);
 
   const c = checkins[0] || {};
   const cm = commits[0] || {};
+  const cl = changelog[0] || {};
   return {
     hours: parseFloat(c.focus_hours) || 0,
     commits: parseInt(cm.cnt) || 0,
@@ -60,7 +64,8 @@ export async function getDayMetrics(url, token, appId, date) {
     additions: parseInt(cm.additions) || 0,
     deletions: parseInt(cm.deletions) || 0,
     goal_achieved: c.goal_achieved === 1,
-    shipped: c.shipped || ''
+    shipped: c.shipped || '',
+    features_shipped: parseInt(cl.cnt) || 0
   };
 }
 
@@ -83,7 +88,15 @@ export async function getWeekMetrics(url, token, appId, weekStartDate) {
   const commitMap = {};
   for (const c of commits) commitMap[c.day] = c;
 
-  let total = { hours: 0, commits: 0, bugs_found: 0, bugs_fixed: 0, additions: 0, deletions: 0, days_active: 0, goals_set: 0, goals_achieved: 0 };
+  // Count changelog entries in week range
+  const [changelog] = await Promise.all([
+    queryTurso(url, token,
+      "SELECT COUNT(*) as cnt FROM changelog_entries WHERE app_id = ? AND date >= ? AND date <= ?",
+      [appId, startDate, endDate])
+  ]);
+  const clCount = parseInt((changelog[0] || {}).cnt) || 0;
+
+  let total = { hours: 0, commits: 0, bugs_found: 0, bugs_fixed: 0, additions: 0, deletions: 0, days_active: 0, goals_set: 0, goals_achieved: 0, features_shipped: 0 };
 
   for (const date of dates) {
     const c = dayMap[date] || {};
@@ -103,6 +116,8 @@ export async function getWeekMetrics(url, token, appId, weekStartDate) {
     }
   }
 
+  total.features_shipped = clCount;
+
   return {
     week_start: weekStartDate,
     total_hours: Math.round(total.hours * 10) / 10,
@@ -112,6 +127,7 @@ export async function getWeekMetrics(url, token, appId, weekStartDate) {
     additions: total.additions,
     deletions: total.deletions,
     days_active: total.days_active,
+    features_shipped: clCount,
     goal_achievement_rate: total.goals_set > 0 ? Math.round((total.goals_achieved / total.goals_set) * 100) : null,
     efficiency_score: calcEfficiencyScore(total)
   };
@@ -124,7 +140,7 @@ export function calcDelta(current, previous) {
   };
   const trend = (v) => v > 5 ? 'up' : v < -5 ? 'down' : 'flat';
 
-  const fields = ['hours', 'commits', 'bugs_found', 'bugs_fixed', 'additions', 'deletions'];
+  const fields = ['hours', 'commits', 'bugs_found', 'bugs_fixed', 'additions', 'deletions', 'features_shipped'];
   const result = {};
   for (const f of fields) {
     const d = delta(current[f] || 0, previous[f] || 0);

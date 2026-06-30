@@ -4,7 +4,7 @@ import AppColumn from './components/AppColumn';
 import CheckinTable from './components/CheckinTable';
 import ComparisonCard from './components/ComparisonCard';
 import RollingTrendChart from './components/RollingTrendChart';
-import FeaturesChangelog from './components/FeaturesChangelog';
+import ProjectChangelog from './components/ProjectChangelog';
 
 function getWeekStart(d) {
   const date = new Date(d);
@@ -25,6 +25,20 @@ function getDateStr(d) {
   return d.toISOString().split('T')[0];
 }
 
+function ordinalWeekLabel(dateStr) {
+  if (!dateStr) return '';
+  const d = new Date(dateStr + 'T00:00:00Z');
+  const wom = Math.ceil(d.getUTCDate() / 7);
+  const s = wom === 1 ? 'st' : wom === 2 ? 'nd' : wom === 3 ? 'rd' : 'th';
+  return `${wom}${s} W`;
+}
+
+function monthLabel(dateStr) {
+  if (!dateStr) return '';
+  const d = new Date(dateStr + 'T00:00:00Z');
+  return d.toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+}
+
 function countCommits(commits, appName, start, end) {
   return commits.filter(c => {
     if (c.app_name !== appName || !c.committed_at) return false;
@@ -41,6 +55,7 @@ const TABS = [
 export default function App() {
   const [checkins, setCheckins] = useState([]);
   const [commits, setCommits] = useState([]);
+  const [changelog, setChangelog] = useState([]);
   const [bugs, setBugs] = useState([]);
   const [goals, setGoals] = useState([]);
   const [streaks, setStreaks] = useState([]);
@@ -95,6 +110,7 @@ export default function App() {
         const data = await dashboardResp.json();
         setCheckins(data.checkins || []);
         setCommits(data.commits || []);
+        setChangelog(data.changelog || []);
         setBugs(data.bugs || []);
         setGoals(data.goals || []);
         setStreaks(data.streaks || []);
@@ -161,10 +177,10 @@ export default function App() {
           <h1>SharperX</h1>
           {!isDaily && (
             <div className="week-nav">
-              <button onClick={() => setWeekOffset(w => w - 1)}>&larr; W{getWeekNumber(new Date(selectedWeekStart.getTime() - 7 * 86400000))}</button>
-              <span className="week-label-nav">W{weekNum}</span>
+              <button onClick={() => setWeekOffset(w => w - 1)}>&larr; {ordinalWeekLabel(getDateStr(new Date(selectedWeekStart.getTime() - 7 * 86400000)))}</button>
+              <span className="week-label-nav">{ordinalWeekLabel(weekStartStr)} <span className="week-month-label">{monthLabel(weekStartStr)}</span></span>
               <button onClick={() => setWeekOffset(w => w + 1)} disabled={weekOffset >= 0}>
-                W{getWeekNumber(new Date(selectedWeekStart.getTime() + 7 * 86400000))} &rarr;
+                {ordinalWeekLabel(getDateStr(new Date(selectedWeekStart.getTime() + 7 * 86400000)))} &rarr;
               </button>
             </div>
           )}
@@ -211,8 +227,8 @@ export default function App() {
             const current = isDaily ? cd.today : cd.this_week;
             const previous = isDaily ? cd.yesterday : cd.last_week;
             const metrics = isDaily
-              ? ['hours', 'commits', 'bugs_found', 'bugs_fixed', 'additions', 'deletions', 'shipped']
-              : ['total_hours', 'total_commits', 'bugs_found', 'bugs_fixed', 'additions', 'deletions', 'goal_achievement_rate', 'efficiency_score'];
+              ? ['hours', 'commits', 'features_shipped', 'bugs_found', 'bugs_fixed', 'additions', 'deletions']
+              : ['total_hours', 'total_commits', 'features_shipped', 'bugs_found', 'bugs_fixed', 'additions', 'deletions', 'goal_achievement_rate', 'efficiency_score'];
             return (
               <ComparisonCard
                 key={app.name}
@@ -243,7 +259,14 @@ export default function App() {
         </section>
       )}
 
-      <FeaturesChangelog features={features} />
+      <section className="comparison-section">
+        <h2>Feature Changelog</h2>
+        <div className="comparison-grid">
+          {sortedApps.map(app => (
+            <ProjectChangelog key={app.name} app={app} changelog={changelog} />
+          ))}
+        </div>
+      </section>
 
       <section className="logs">
         <h2>Recent Check-ins</h2>

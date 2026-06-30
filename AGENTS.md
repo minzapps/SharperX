@@ -89,6 +89,26 @@ SharperX/
 - Env vars set via `wrangler.toml` [vars] for non-sensitive config
 - Cron uses `scheduled` handler; HTTP fetch for manual triggers / testing
 
+## Project Requirements (CHANGELOG.md)
+- Every project repo MUST have `CHANGELOG.md` at root. Auto-tracking parser reads it daily.
+- Format:
+  ```
+  # Changelog
+  ## [version] — YYYY-MM-DD
+  ### Added
+  - item 1
+  - item 2
+  ### Fixed
+  - fix 1
+  ### Changed
+  - change 1
+  ### Next
+  - upcoming
+  ```
+- Sections: `### Added`, `### Fixed`, `### Changed`, `### Next` — exact match required.
+- Parser uses `- ` or `* ` bullets. Sub-sections (###) terminate current section.
+- No CHANGELOG.md = no changelog auto-tracking for that project.
+
 ## Do Not Build (V1 scope - done, V2 scope - blocked)
 - No AI analysis (V2)
 - No auth system (V3)
