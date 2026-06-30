@@ -1,10 +1,12 @@
 # Known Bugs
 
-| # | Description | App | Status | Reported |
-|---|---|---|---|---|
-| 1 | Turso URL must use `https://` not `libsql://` in Cloudflare Workers | telegram-webhook | ✅ Fixed | 2026-06-29 |
-| 2 | Web dashboard shows blank rows when Turso env vars missing at build time | web | ✅ Fixed | 2026-06-29 |
+## Open
+*No open bugs.*
 
-## How to report
+## Fixed Today
+- [x] BUG: Worker failed with `Fetch API cannot load: libsql://...` because TURSO_URL used libsql protocol | found: 2026-06-29 | fixed: 2026-06-29
+- [x] BUG: queryTurso() parsed response as data.results[0].response.result.rows instead of data[0].results.rows | found: 2026-06-29 | fixed: 2026-06-29
+- [x] BUG: Dashboard showed JSON.parse: unexpected end of data because VITE-prefixed env vars undefined at build time | found: 2026-06-29 | fixed: 2026-06-29
 
-Open an issue on GitHub or message the bot with `bug: description`.
+## Tech Debt
+*No tech debt.*
