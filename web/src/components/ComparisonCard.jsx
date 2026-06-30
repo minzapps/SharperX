@@ -1,0 +1,48 @@
+import { APPS } from '../constants';
+
+function deltaBadge(v) {
+  if (v === 0 || v === undefined || v === null) return null;
+  if (v > 5) return { cls: 'delta-positive', icon: '\u2191', text: `+${v}%` };
+  if (v < -5) return { cls: 'delta-negative', icon: '\u2193', text: `${v}%` };
+  return { cls: 'delta-flat', icon: '\u2192', text: `${v > 0 ? '+' : ''}${v}%` };
+}
+
+export default function ComparisonCard({ app, current, previous, delta, label, metrics }) {
+  const appColor = APPS.find(a => a.name === app)?.color || '#888';
+
+  return (
+    <div className="comparison-card">
+      <div className="comparison-header">{label}</div>
+      <table className="comparison-table">
+        <thead>
+          <tr>
+            <th>Metric</th>
+            <th className="col-current">Current</th>
+            <th className="col-previous">Previous</th>
+            <th className="col-delta">Change</th>
+          </tr>
+        </thead>
+        <tbody>
+          {metrics.map(m => {
+            const cur = current?.[m] ?? 0;
+            const prev = previous?.[m] ?? 0;
+            const d = delta?.[m + '_delta'];
+            const badge = deltaBadge(d);
+            return (
+              <tr key={m}>
+                <td className="metric-name">{m.replace(/_/g, ' ')}</td>
+                <td className="col-current" style={{ color: appColor }}>
+                  {typeof cur === 'number' ? (m.includes('hours') || m.includes('rate') ? cur.toFixed(1) : cur) : cur}
+                </td>
+                <td className="col-previous">{typeof prev === 'number' ? (m.includes('hours') || m.includes('rate') ? prev.toFixed(1) : prev) : prev}</td>
+                <td className="col-delta">
+                  {badge ? <span className={`delta-pill ${badge.cls}`}>{badge.icon} {badge.text}</span> : '\u2014'}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}

@@ -1,43 +1,74 @@
-/**
- * AppColumn — one column per app showing weekly hours and recent check-ins
- */
+function delta(v, prev) {
+  if (prev === 0 && v === 0) return '—';
+  if (prev === 0) return '↑new';
+  const pct = Math.round(((v - prev) / prev) * 100);
+  if (pct === 0) return '→0%';
+  return pct > 0 ? `↑${pct}%` : `↓${Math.abs(pct)}%`;
+}
 
-export default function AppColumn({ app, checkins }) {
-  const weekHours = checkins
-    .filter((c) => isThisWeek(c.date))
-    .reduce((sum, c) => sum + (parseFloat(c.focus_hours) || 0), 0);
+function num(v) { return isNaN(v) ? 0 : v; }
+function pct(a, b) { return a > 0 ? Math.round((num(b) / num(a)) * 100) : null; }
 
+export default function AppColumn({ app, checkins, prevCheckins, curCommits, prevCommits, bugs, goals, streaks, flags, curLabel, prevLabel, isDaily }) {
+  const hours = num(checkins.reduce((s, c) => s + num(parseFloat(c.focus_hours)), 0));
+  const prevHours = num(prevCheckins.reduce((s, c) => s + num(parseFloat(c.focus_hours)), 0));
+  const bugsFound = num(checkins.reduce((s, c) => s + num(parseInt(c.bugs_found)), 0));
+  const prevBugsFound = num(prevCheckins.reduce((s, c) => s + num(parseInt(c.bugs_found)), 0));
+  const bugsFixed = num(checkins.reduce((s, c) => s + num(parseInt(c.bugs_fixed)), 0));
+  const prevBugsFixed = num(prevCheckins.reduce((s, c) => s + num(parseInt(c.bugs_fixed)), 0));
+  const appStreak = streaks.find(s => s.app_name === app.name);
+  const currentStreak = appStreak?.current_streak || 0;
   const recent = checkins.slice(0, 5);
 
   return (
     <div className="app-column">
       <h2 style={{ borderBottomColor: app.color, color: app.color }}>
         {app.emoji} {app.display}
+        {currentStreak > 0 && <span className="streak-badge">🔥{currentStreak}</span>}
       </h2>
-      <div className="week-hours" style={{ color: app.color }}>
-        {weekHours.toFixed(1)}
+
+      <div className="metrics-grid">
+        <div className="metric">
+          <div className="metric-value" style={{ color: app.color }}>{hours.toFixed(1)}</div>
+          <div className="metric-label">hours <span className="delta">{delta(hours, prevHours)}</span></div>
+        </div>
+        <div className="metric">
+          <div className="metric-value">{curCommits}</div>
+          <div className="metric-label">commits <span className="delta">{delta(curCommits, prevCommits)}</span></div>
+        </div>
+        <div className="metric">
+          <div className="metric-value">{bugsFound}</div>
+          <div className="metric-label">bugs found <span className="delta">{delta(bugsFound, prevBugsFound)}</span></div>
+        </div>
+        <div className="metric">
+          <div className="metric-value">{bugsFixed}</div>
+          <div className="metric-label">bugs fixed <span className="delta">{delta(bugsFixed, prevBugsFixed)}</span></div>
+        </div>
       </div>
-      <div className="week-label">hours this week (target: {weekHours > 0 ? '—' : '—'})</div>
+
+      <div className="progress-bar-bg">
+        <div className="progress-bar-fill" style={{ width: `${Math.min(100, (hours / 14) * 100)}%`, background: app.color }} />
+      </div>
+      <div className="week-label">{hours.toFixed(1)}h / 14h target ({curLabel})</div>
+
+      <div className="compare-row">
+        <span>{prevLabel}: {prevHours.toFixed(1)}h / {prevCommits} commits</span>
+        <span className="delta">{delta(hours, prevHours)}</span>
+      </div>
+
       {recent.length === 0 ? (
-        <div style={{ color: '#555', fontSize: 13, paddingTop: 8 }}>No check-ins yet</div>
+        <div className="no-data">No check-ins {isDaily ? 'today' : 'this week'}</div>
       ) : (
-        recent.map((c) => (
+        recent.slice(0, 3).map((c) => (
           <div key={c.id} className="checkin-item">
-            <div className="date">{c.date}</div>
-            <div><span className="hours">{c.focus_hours}hrs</span>{c.shipped ? ` — ${c.shipped}` : ''}</div>
-            {c.blocked ? <div style={{ color: '#ef4444', fontSize: 12 }}>⛔ Blocked{c.blocked_reason ? `: ${c.blocked_reason}` : ''}</div> : null}
+            <div className="checkin-item-header">
+              <span className="date">{c.date}</span>
+              <span className="hours">{c.focus_hours}hrs</span>
+            </div>
+            {c.shipped && <div className="shipped-text">{c.shipped}</div>}
           </div>
         ))
       )}
     </div>
   );
-}
-
-function isThisWeek(dateStr) {
-  const d = new Date(dateStr);
-  const now = new Date();
-  const startOfWeek = new Date(now);
-  startOfWeek.setDate(now.getDate() - now.getDay() + (now.getDay() === 0 ? -6 : 1));
-  startOfWeek.setHours(0, 0, 0, 0);
-  return d >= startOfWeek;
 }

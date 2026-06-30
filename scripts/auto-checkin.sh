@@ -79,14 +79,14 @@ insert_checkin() {
     return
   fi
 
-  if [ -z "${TURSO_URL:-}" ] || [ -z "${TURSO_AUTH_TOKEN:-}" ]; then
+  if [ -z "${TURSO_URL:-}" ] || [ -z "${tursoauthtoken:-}" ]; then
     echo "  ⚠ TURSO_URL/AUTH_TOKEN not set"
     return
   fi
 
   python3 -c "
 import json, urllib.request
-turso_url = '${TURSO_URL}'; token = '${TURSO_AUTH_TOKEN}'
+turso_url = '${TURSO_URL}'; token = '${tursoauthtoken}'
 bot_token = '${TELEGRAM_BOT_TOKEN:-}'; chat_id = '${TELEGRAM_CHAT_ID:-}'
 
 req = urllib.request.Request(turso_url, data=json.dumps({'statements': [{'q': 'SELECT id FROM apps WHERE name = ?', 'params': ['$app']}]}).encode(), headers={'Authorization': f'Bearer {token}', 'Content-Type': 'application/json'})

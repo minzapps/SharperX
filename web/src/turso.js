@@ -4,13 +4,13 @@
  */
 
 const TURSO_URL = import.meta.env.VITE_TURSO_URL;
-const TURSO_AUTH_TOKEN = import.meta.env.VITE_TURSO_AUTH_TOKEN;
+const tursoauthtoken = import.meta.env.VITE_tursoauthtoken;
 
 export async function query(sql, params = []) {
   const resp = await fetch(TURSO_URL, {
     method: 'POST',
     headers: {
-      'Authorization': `Bearer ${TURSO_AUTH_TOKEN}`,
+      'Authorization': `Bearer ${tursoauthtoken}`,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({ statements: [{ q: sql, params }] }),

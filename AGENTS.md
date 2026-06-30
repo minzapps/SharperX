@@ -1,5 +1,26 @@
-# SharperX — Project Rules
+# SharperX — Project Rules & Session State
 > OpenCode AGENTS.md — commit this file to Git
+
+## Current Session State (V1 deployed + Comparison Engine)
+- **3 workers deployed** on Cloudflare Workers free plan (3/5 cron slots used):
+  - `sharperx-daily-ping` — cron `0 14 * * 1-6` (7AM PDT Mon-Sat), runs auto-track + reminder + email + comparison API
+  - `sharperx-weekly-report` — cron `0 16 * * SUN` (9AM PDT Sun), runs Sunday weekly report with week-over-week delta
+  - `sharperx-telegram-webhook` — 0 crons, webhook at `https://sharperx-telegram-webhook.minza.workers.dev`
+- **Web dashboard**: `https://sharperx.pages.dev/` (Cloudflare Pages, Vite React)
+- **Comparison engine**: `/workers/lib/compare.js` — `getDayMetrics`, `getWeekMetrics`, `calcDelta`, `getRollingWeeks`
+- **API endpoints** (daily-ping): `/morning`, `/remind`, `/email`, `/changelog`, `/bugs`, `/sync`, `/dashboard`, `/api/compare/all`, `/api/compare/today/:app`, `/api/compare/week/:app`, `/api/compare/rolling/:app`
+- **Dashboard components**: `AppColumn` (metrics + compare-row), `ComparisonCard` (delta table), `RollingTrendChart` (4-week line chart with metric selector)
+- **Telegram daily delta**: After evening check-in, shows % change vs yesterday for hours + commits
+- **Telegram weekly delta**: In Sunday weekly report, shows % change vs last week for hours + commits
+- **Dashboard comparison**: Tab toggle (Today/This Week) with yesterday/last week comparison + % deltas per app
+- **Secrets set** on all 3 workers: `tursoauthtoken` (DB-level), `GITHUB_TOKEN`, `TELEGRAM_BOT_TOKEN`, `RESEND_API_KEY`
+- **Env vars** on workers: `TURSO_URL`, `TELEGRAM_CHAT_ID`, `USER_EMAIL`, `DASHBOARD_URL`
+- **USER_EMAIL**: `mbui.asia@gmail.com` (updated from minz@sharperx.dev)
+- **Token**: Turso DB-level token, scope: full R/W on `sharperx` DB
+- **DB**: Turso (libSQL/SQLite) at `https://sharperx-minz.aws-us-east-2.turso.io`
+- **Key constraint**: Cloudflare Workers free plan limits subrequests to 50/invocation
+  - rolling endpoint optimized via batch queries (2 subrequests/week instead of 14)
+- **Subrequest strategy**: Individual steps via HTTP endpoints; cron runs full chain
 
 ## Project
 SharperX — personal work tracker for 3 indie apps: labanvang, shadora, health-tracker.
@@ -14,27 +35,40 @@ Stack: Cloudflare Workers + Turso (SQLite) + Vercel (React) + Telegram Bot.
 - Max 150 lines per file. Split if longer.
 
 ## Stack Constraints
-- DB: Cloudflare KV (MVP) → migrating to Turso libsql later. Never use Supabase or Postgres syntax.
+- DB: Turso (libSQL/SQLite). Use `lower(hex(randomblob(16)))` for UUIDs, TEXT for timestamps, single quotes for SQL string literals (never double quotes).
 - Backend: Cloudflare Workers only. No Node.js server.
 - Frontend: React + Vercel. No Next.js — plain Vite React.
 - Telegram: Raw Bot API (https://api.telegram.org). No Telegraf library.
 - Email: Resend SDK only.
 - Charts: Recharts only.
 
+## Key DB Schema (apps table)
+```
+id TEXT PK default lower(hex(randomblob(16)))
+name TEXT NOT NULL UNIQUE
+display_name TEXT NOT NULL
+github_repo TEXT NOT NULL DEFAULT ''
+color TEXT NOT NULL DEFAULT '#ffffff'
+weekly_hour_target INTEGER NOT NULL DEFAULT 0
+created_at TEXT NOT NULL DEFAULT strftime(...)
+```
+
 ## File Structure (strict)
 ```
 SharperX/
 ├── AGENTS.md              ← this file
-├── .env.example           ← all required vars listed
+├── .env                   ← all required vars
 ├── /workers               ← Cloudflare Workers
 │   ├── telegram-webhook/
-│   ├── daily-ping/
-│   ├── github-sync/
-│   └── weekly-report/
+│   ├── daily-ping/        ← consolidated: changelog, bugs, github, reminder, email
+│   ├── weekly-report/
+│   └── lib/               ← shared utils (compare.js)
 ├── /web                   ← Vite React dashboard
 │   └── /src
-└── /db
-    └── schema.sql         ← future Turso migrations
+├── /db
+│   └── v1-migration.sql   ← migration script (8 new tables)
+└── /scripts
+    └── update-agents.sh
 ```
 
 ## Naming Conventions
@@ -48,16 +82,23 @@ SharperX/
 - Log errors with: timestamp + function name + error message.
 - Never silent failures — always console.error or Telegram alert.
 
-## Build Order (V0 MVP only)
-1. db/schema.sql first
-2. workers/telegram-webhook second
-3. workers/daily-ping third
-4. workers/github-sync fourth
-5. web dashboard last
+## Cloudflare Workers Notes
+- Free plan: max 50 subrequests/invocation (DB queries + GitHub API + Telegram + Resend all count)
+- Max 5 cron triggers. Currently 3 used (daily-ping: 1, telegram-webhook: 0, weekly-report: 0 + pending 1)
+- Secrets set via `wrangler secret put` (not env vars in wrangler.toml)
+- Env vars set via `wrangler.toml` [vars] for non-sensitive config
+- Cron uses `scheduled` handler; HTTP fetch for manual triggers / testing
 
-## Do Not Build (V0 scope)
+## Do Not Build (V1 scope - done, V2 scope - blocked)
 - No AI analysis (V2)
-- No email reports (V1)
-- No efficiency scoring (V1)
-- No weekly reports (V1)
 - No auth system (V3)
+
+
+
+"When ask for API key, tokens
+ 1. Never ask for token in chat
+ 2. Use: wrangler login (browser auth)
+ 3. Or read from .env (already set)
+ 4. Deploy via: wrangler deploy
+ 
+ Tokens stay in files, never typed."

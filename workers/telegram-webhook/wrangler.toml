@@ -3,8 +3,6 @@ main = "index.js"
 compatibility_date = "2025-04-01"
 
 [vars]
-TELEGRAM_BOT_TOKEN = ""
-TELEGRAM_CHAT_ID = ""
-TURSO_URL = ""
-TURSO_AUTH_TOKEN = ""
-DASHBOARD_URL = ""
+TURSO_URL = "https://sharperx-minz.aws-us-east-2.turso.io"
+TELEGRAM_CHAT_ID = "1166391687"
+DASHBOARD_URL = "https://468cfb01.sharperx.pages.dev"

@@ -1,0 +1,11 @@
+name = "sharperx-weekly-report"
+main = "index.js"
+compatibility_date = "2025-04-01"
+
+[triggers]
+crons = ["0 16 * * SUN"]
+
+[vars]
+TURSO_URL = "https://sharperx-minz.aws-us-east-2.turso.io"
+TELEGRAM_CHAT_ID = "1166391687"
+USER_EMAIL = "mbui.asia@gmail.com"

@@ -1,27 +1,32 @@
 /**
- * Daily Ping Worker — Weekly Work Tracker
- * Sends morning goal prompt and evening check-in reminder via Telegram.
- * Cron: 2AM UTC (9AM Vietnam) and 2PM UTC (9PM Vietnam), Mon-Sat.
- * Input: ScheduledEvent from Cloudflare cron
- * Output: Telegram messages
+ * Daily Ping Worker — SharperX V1 (Consolidated Engine)
+ * 9PM: runs auto-track (changelog, bugs, github sync), evening reminder, daily email.
+ * 9AM removed to save cron slot.
+ * Input: ScheduledEvent
+ * Output: Telegram + email
  */
+
+import { getDayMetrics, getWeekMetrics, getRollingWeeks, calcDelta, getMonday } from '../lib/compare.js';
+
+const SECTIONS = { '### Added': 'added', '### Fixed': 'fixed', '### Changed': 'changed', '### Next': 'next' };
+const FIX_KEYWORDS = /\b(fix|bug|hotfix|patch|bugfix)\b/i;
+const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const APPS = [
+  { name: 'labanvang', display: 'Labanvang', emoji: '\u{1F7E1}' },
+  { name: 'shadora', display: 'Shadora', emoji: '\u{1F311}' },
+  { name: 'health-tracker', display: 'Health Tracker', emoji: '\u{1F3E5}' }
+];
 
 export default {
   async scheduled(event, env) {
     try {
       const now = new Date();
       const hour = now.getUTCHours();
-      const day = now.getUTCDay(); // 0=Sun, 1=Mon, ..., 6=Sat
-
-      const appInfo = getAppForDay(day);
-      if (!appInfo) return; // rest day
 
       if (hour < 6) {
-        // Morning ping (9AM Vietnam = 2AM UTC)
-        await sendTelegram(env, formatMorning(appInfo));
+        await sendMorning(env);
       } else {
-        // Evening ping (9PM Vietnam = 2PM UTC)
-        await sendTelegram(env, formatEvening(appInfo));
+        await runEvening(env);
       }
     } catch (err) {
       console.error(`${new Date().toISOString()} daily-ping error: ${err.message}`);
@@ -29,70 +34,576 @@ export default {
   },
 
   async fetch(request, env) {
-    // Allow manual trigger via HTTP for testing
-    const now = new Date();
-    const day = now.getUTCDay();
-    const appInfo = getAppForDay(day);
-    if (!appInfo) {
-      return new Response('Today is a rest day. No ping sent.', { status: 200 });
+    try {
+      const url = new URL(request.url);
+      const path = url.pathname;
+
+      if (path === '/morning') {
+        await sendMorning(env);
+        return new Response('Morning done', { status: 200 });
+      }
+      if (path === '/remind') {
+        await sendEveningReminder(env);
+        return new Response('Reminder sent', { status: 200 });
+      }
+      if (path === '/email') {
+        await sendDailyReport(env);
+        return new Response('Email sent', { status: 200 });
+      }
+      if (path === '/changelog') {
+        await parseAllChangelogs(env);
+        return new Response('Changelogs parsed', { status: 200 });
+      }
+      if (path === '/bugs') {
+        await parseAllBugs(env);
+        return new Response('Bugs parsed', { status: 200 });
+      }
+      if (path === '/sync') {
+        await syncAll(env);
+        return new Response('GitHub synced', { status: 200 });
+      }
+      if (path === '/dashboard') {
+        const data = await getDashboardData(env);
+        return new Response(JSON.stringify(data), { status: 200, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } });
+      }
+      if (path === '/api/compare/all') {
+        const data = await getCompareAll(env);
+        return new Response(JSON.stringify(data), { status: 200, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } });
+      }
+
+      const matchApp = path.match(/^\/api\/compare\/today\/(.+)$/);
+      if (matchApp) {
+        const { rows } = await queryTurso(env.TURSO_URL, env.tursoauthtoken, 'SELECT id FROM apps WHERE name = ?', [matchApp[1]]);
+        if (!rows[0]) return new Response('Not found', { status: 404 });
+        const today = new Date().toISOString().split('T')[0];
+        const yesterday = new Date(Date.now() - 86400000).toISOString().split('T')[0];
+        const [todayMetrics, yesterdayMetrics] = await Promise.all([
+          getDayMetrics(env.TURSO_URL, env.tursoauthtoken, rows[0].id, today),
+          getDayMetrics(env.TURSO_URL, env.tursoauthtoken, rows[0].id, yesterday)
+        ]);
+        return new Response(JSON.stringify({ today: todayMetrics, yesterday: yesterdayMetrics, delta: calcDelta(todayMetrics, yesterdayMetrics) }), { status: 200, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } });
+      }
+
+      const matchWeek = path.match(/^\/api\/compare\/week\/(.+)$/);
+      if (matchWeek) {
+        const { rows } = await queryTurso(env.TURSO_URL, env.tursoauthtoken, 'SELECT id FROM apps WHERE name = ?', [matchWeek[1]]);
+        if (!rows[0]) return new Response('Not found', { status: 404 });
+        const monday = getMonday(new Date());
+        const lastMonday = new Date(monday + 'T00:00:00Z');
+        lastMonday.setDate(lastMonday.getDate() - 7);
+        const [thisWeek, lastWeek] = await Promise.all([
+          getWeekMetrics(env.TURSO_URL, env.tursoauthtoken, rows[0].id, monday),
+          getWeekMetrics(env.TURSO_URL, env.tursoauthtoken, rows[0].id, lastMonday.toISOString().split('T')[0])
+        ]);
+        return new Response(JSON.stringify({ this_week: thisWeek, last_week: lastWeek, delta: calcDelta(thisWeek, lastWeek) }), { status: 200, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } });
+      }
+
+      const matchRolling = path.match(/^\/api\/compare\/rolling\/(.+)$/);
+      if (matchRolling) {
+        const { rows } = await queryTurso(env.TURSO_URL, env.tursoauthtoken, 'SELECT id FROM apps WHERE name = ?', [matchRolling[1]]);
+        if (!rows[0]) return new Response('Not found', { status: 404 });
+        const weeks = await getRollingWeeks(env.TURSO_URL, env.tursoauthtoken, rows[0].id, 4);
+        return new Response(JSON.stringify({ weeks }), { status: 200, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } });
+      }
+
+      if (path === '/api/changelog/features') {
+        const features = await getFeaturesRanked(env);
+        return new Response(JSON.stringify(features), { status: 200, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } });
+      }
+
+      return new Response('SharperX daily-ping. Use /morning /remind /email /changelog /bugs /sync /dashboard /api/compare/*', { status: 200 });
+    } catch (err) {
+      console.error(`${new Date().toISOString()} daily-ping fetch error: ${err.message}`);
+      const body = JSON.stringify({ error: err.message, stack: err.stack });
+      return new Response(body, { status: 500, headers: { 'content-type': 'application/json' } });
     }
-    await sendTelegram(env, formatMorning(appInfo));
-    await sendTelegram(env, formatEvening(appInfo));
-    return new Response(`Pings sent for ${appInfo.name}`, { status: 200 });
   }
 };
 
-/** Map weekday to the app being worked on */
-function getAppForDay(day) {
-  const map = {
-    1: { name: 'labanvang', display: 'Labanvang', emoji: '🟡', label: 'LABANVANG day' },
-    2: { name: 'labanvang', display: 'Labanvang', emoji: '🟡', label: 'LABANVANG day' },
-    3: { name: 'shadora', display: 'Shadora', emoji: '🌑', label: 'SHADORA day' },
-    4: { name: 'shadora', display: 'Shadora', emoji: '🌑', label: 'SHADORA day' },
-    5: { name: 'health-tracker', display: 'Health Tracker', emoji: '🏥', label: 'HEALTH TRACKER day' },
-    6: { name: 'flex', display: 'Flex', emoji: '🔧', label: 'FLEX day — choose any project' },
-  };
-  return map[day] || null;
+// ─── MORNING ────────────────────────────────
+
+async function sendMorning(env) {
+  const lines = ['\u{1F305} *Morning! Auto-detected priorities:*', ''];
+  for (const app of APPS) {
+    const urgency = await getUrgency(app.name, env);
+    lines.push(`${app.emoji} *${app.display}*:${urgency}`);
+  }
+  lines.push('');
+  lines.push('Which app(s) today?');
+  lines.push('Reply: `1` / `2` / `3` / `1,2` / `1,3` / `all` / `rest`');
+  await sendTelegram(env, lines.join('\n'));
 }
 
-/** Format morning goal prompt */
-function formatMorning(app) {
-  return [
-    `${app.emoji} *Good morning!* Today: *${app.label}*`,
-    '',
-    `What's your ONE goal?`,
-    `Reply with your goal and I'll log it.`
-  ].join('\n');
+async function getUrgency(appName, env) {
+  const today = new Date().toISOString().split('T')[0];
+  const { rows: lastCommit } = await queryTurso(
+    env.TURSO_URL, env.tursoauthtoken,
+    'SELECT committed_at FROM commits c JOIN apps a ON c.app_id = a.id WHERE a.name = ? ORDER BY committed_at DESC LIMIT 1',
+    [appName]
+  );
+  let daysSince = 'N/A';
+  if (lastCommit.length > 0) {
+    const last = new Date(lastCommit[0].committed_at);
+    const diff = Math.floor((Date.now() - last.getTime()) / (1000 * 60 * 60 * 24));
+    daysSince = String(diff);
+  }
+  const { rows: openBugs } = await queryTurso(
+    env.TURSO_URL, env.tursoauthtoken,
+    'SELECT COUNT(*) as cnt FROM bug_entries WHERE app_id = (SELECT id FROM apps WHERE name = ?) AND status = ?',
+    [appName, 'open']
+  );
+  const bugCount = openBugs[0]?.cnt || 0;
+  const { rows: nextItems } = await queryTurso(
+    env.TURSO_URL, env.tursoauthtoken,
+    'SELECT COUNT(*) as cnt FROM changelog_entries WHERE app_id = (SELECT id FROM apps WHERE name = ?) AND type = ?',
+    [appName, 'next']
+  );
+  const nextCount = nextItems[0]?.cnt || 0;
+  const { rows: blocked } = await queryTurso(
+    env.TURSO_URL, env.tursoauthtoken,
+    'SELECT COUNT(*) as cnt FROM github_issues WHERE app_id = (SELECT id FROM apps WHERE name = ?) AND label = ? AND status = ?',
+    [appName, 'blocked', 'open']
+  );
+  const blockedCount = blocked[0]?.cnt || 0;
+  const parts = [];
+  if (bugCount > 0) parts.push(`${bugCount} open bugs \u{1F6A8}`);
+  if (blockedCount > 0) parts.push(`${blockedCount} blocked \u{26D4}`);
+  if (daysSince !== '0' && daysSince !== 'N/A') parts.push(`no commits ${daysSince}d \u{26A0}\u{FE0F}`);
+  else if (daysSince === '0') parts.push('committed today \u{2705}');
+  if (nextCount > 0) parts.push(`${nextCount} next items \u{1F4DD}`);
+  return parts.length > 0 ? ' ' + parts.join(' | ') : ' on track \u{2705}';
 }
 
-/** Format evening check-in reminder */
-function formatEvening(app) {
-  return [
-    `${app.emoji} *${app.display.toUpperCase()} check-in time!*`,
-    '',
-    'Reply format:',
-    '```',
-    `app: ${app.name}`,
-    'shipped: [what you built]',
-    'hours: [number]',
-    'bugs_found: [number]',
-    'bugs_fixed: [number]',
-    'talks: [number]',
-    'blocked: yes/no',
-    '```'
-  ].join('\n');
+// ─── EVENING (AUTO-TRACK + REMINDER + EMAIL) ──
+
+async function runEvening(env) {
+  // Run auto-track + reminder + email in sequence
+  await parseAllChangelogs(env);
+  await parseAllBugs(env);
+  await syncAll(env);
+  // Check subrequest budget before reminder + email
+  await sendEveningReminder(env);
+  await sendDailyReport(env);
 }
 
-/** Send message via Telegram Bot API */
+// ─── CHANGELOG PARSER ─────────────────────
+
+async function parseAllChangelogs(env) {
+  const { rows: apps } = await queryTurso(
+    env.TURSO_URL, env.tursoauthtoken,
+    "SELECT id, name, github_repo FROM apps WHERE github_repo != ''",
+    []
+  );
+  for (const app of apps) {
+    try {
+      const content = await fetchGitHubFile(app.github_repo, 'CHANGELOG.md', env.GITHUB_TOKEN);
+      if (!content) continue;
+      const entries = parseChangelog(content);
+      const today = new Date().toISOString().split('T')[0];
+      const { rows: existing } = await queryTurso(
+        env.TURSO_URL, env.tursoauthtoken,
+        'SELECT raw_line FROM changelog_entries WHERE app_id = ? AND date = ?',
+        [app.id, today]
+      );
+      const existingLines = new Set(existing.map(r => r.raw_line));
+      for (const entry of entries) {
+        if (existingLines.has(entry.raw_line)) continue;
+        await queryTurso(
+          env.TURSO_URL, env.tursoauthtoken,
+          `INSERT INTO changelog_entries (app_id, date, type, description, raw_line) VALUES (?, ?, ?, ?, ?)`,
+          [app.id, today, entry.type, entry.description, entry.raw_line]
+        );
+      }
+    } catch (err) {
+      console.error(`${new Date().toISOString()} changelog error for ${app.name}: ${err.message}`);
+    }
+  }
+}
+
+function parseChangelog(content) {
+  const entries = [];
+  const lines = content.split('\n');
+  let currentSection = '';
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (SECTIONS[trimmed]) { currentSection = SECTIONS[trimmed]; continue; }
+    if (!currentSection) continue;
+    if (trimmed.startsWith('###')) { currentSection = ''; continue; }
+    if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
+      const description = trimmed.replace(/^[-*]\s*/, '').trim();
+      if (description) entries.push({ type: currentSection, description, raw_line: description });
+    }
+  }
+  return entries;
+}
+
+// ─── BUGS PARSER ──────────────────────────
+
+async function parseAllBugs(env) {
+  const { rows: apps } = await queryTurso(
+    env.TURSO_URL, env.tursoauthtoken,
+    "SELECT id, name, github_repo FROM apps WHERE github_repo != ''",
+    []
+  );
+  for (const app of apps) {
+    try {
+      const content = await fetchGitHubFile(app.github_repo, 'BUGS.md', env.GITHUB_TOKEN);
+      if (!content) continue;
+      const parsed = parseBugsMd(content);
+      const { rows: existing } = await queryTurso(
+        env.TURSO_URL, env.tursoauthtoken,
+        'SELECT description FROM bug_entries WHERE app_id = ?',
+        [app.id]
+      );
+      const existingDescs = new Set(existing.map(r => r.description));
+      for (const entry of parsed) {
+        if (existingDescs.has(entry.description)) continue;
+        await queryTurso(
+          env.TURSO_URL, env.tursoauthtoken,
+          `INSERT INTO bug_entries (app_id, description, status, priority, found_date, fixed_date) VALUES (?, ?, ?, ?, ?, ?)`,
+          [app.id, entry.description, entry.status, entry.priority, entry.found_date || new Date().toISOString().split('T')[0], entry.fixed_date || '']
+        );
+      }
+    } catch (err) {
+      console.error(`${new Date().toISOString()} bugs error for ${app.name}: ${err.message}`);
+    }
+  }
+}
+
+function parseBugsMd(content) {
+  const entries = [];
+  const lines = content.split('\n');
+  let currentSection = '';
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed === '## Open') { currentSection = 'open'; continue; }
+    if (trimmed === '## Fixed Today') { currentSection = 'fixed'; continue; }
+    if (trimmed === '## Tech Debt') { currentSection = 'debt'; continue; }
+    if (trimmed.startsWith('## ')) { currentSection = ''; continue; }
+    if (!currentSection) continue;
+    const match = trimmed.match(/^-\s*\[([ xX])\]\s*(BUG|DEBT):\s*(.+)$/);
+    if (!match) continue;
+    const checked = match[1] === 'x' || match[1] === 'X';
+    const type = match[2];
+    const rest = match[3].trim();
+    if (currentSection === 'open' || currentSection === 'fixed') {
+      const bugMatch = rest.match(/^(.+?)\s*\|\s*found:\s*(\S+)/);
+      const description = bugMatch ? bugMatch[1].trim() : rest;
+      const foundDate = bugMatch ? bugMatch[2] : '';
+      if (currentSection === 'fixed' || checked) {
+        const fixedMatch = rest.match(/\|\s*fixed:\s*(\S+)/);
+        const fixedDate = fixedMatch ? fixedMatch[1] : '';
+        entries.push({ description, status: 'fixed', priority: '', found_date: foundDate, fixed_date: fixedDate });
+      } else {
+        entries.push({ description, status: 'open', priority: '', found_date: foundDate, fixed_date: '' });
+      }
+    }
+    if (currentSection === 'debt' || type === 'DEBT') {
+      const debtMatch = rest.match(/^(.+?)\s*\|\s*priority:\s*(high|med|low)/i);
+      const description = debtMatch ? debtMatch[1].trim() : rest;
+      const priority = debtMatch ? debtMatch[2].toLowerCase() : 'med';
+      entries.push({ description, status: 'debt', priority, found_date: '', fixed_date: '' });
+    }
+  }
+  return entries;
+}
+
+// ─── GITHUB SYNC ──────────────────────────
+
+async function syncAll(env) {
+  const { rows: apps } = await queryTurso(
+    env.TURSO_URL, env.tursoauthtoken,
+    "SELECT id, name, github_repo FROM apps WHERE github_repo != ''",
+    []
+  );
+  for (const app of apps) {
+    try {
+      const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+      const commits = await fetchGitHubCommits(app.github_repo, since, env.GITHUB_TOKEN);
+      if (commits) {
+        for (const c of commits) {
+          const sha = c.sha;
+          const message = c.commit?.message || '';
+          const committedAt = c.commit?.committer?.date || c.commit?.author?.date || '';
+          const isFix = FIX_KEYWORDS.test(message) ? 1 : 0;
+          try {
+            await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+              `INSERT INTO commits (app_id, commit_sha, message, additions, deletions, is_fix_commit, committed_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+              [app.id, sha, message, 0, 0, isFix, committedAt]);
+          } catch (e) { if (!e.message?.includes('UNIQUE')) throw e; }
+        }
+      }
+      const issues = await fetchGitHubIssues(app.github_repo, env.GITHUB_TOKEN);
+      if (issues) {
+        for (const issue of issues) {
+          const label = issue.labels?.[0]?.name?.toLowerCase() || '';
+          if (!['bug', 'feature', 'debt', 'next', 'blocked'].includes(label)) continue;
+          const { rows: existing } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+            'SELECT id FROM github_issues WHERE app_id = ? AND issue_number = ?', [app.id, issue.number]);
+          if (existing.length > 0) continue;
+          await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+            `INSERT INTO github_issues (app_id, issue_number, title, status, label, opened_date, closed_date) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            [app.id, issue.number, issue.title, issue.state === 'closed' ? 'closed' : 'open', label, issue.created_at?.split('T')[0] || '', issue.closed_at?.split('T')[0] || '']);
+        }
+      }
+    } catch (err) {
+      console.error(`${new Date().toISOString()} github-sync error for ${app.name}: ${err.message}`);
+    }
+  }
+}
+
+async function fetchGitHubCommits(repo, since, token) {
+  const url = `https://api.github.com/repos/${repo}/commits?since=${encodeURIComponent(since)}&per_page=100`;
+  const resp = await fetch(url, {
+    headers: { 'Authorization': `Bearer ${token}`, 'Accept': 'application/vnd.github+json', 'User-Agent': 'sharperx' }
+  });
+  if (!resp.ok) return null;
+  const data = await resp.json();
+  return Array.isArray(data) ? data : null;
+}
+
+async function fetchGitHubIssues(repo, token) {
+  const url = `https://api.github.com/repos/${repo}/issues?state=all&per_page=50&sort=updated&direction=desc`;
+  const resp = await fetch(url, {
+    headers: { 'Authorization': `Bearer ${token}`, 'Accept': 'application/vnd.github+json', 'User-Agent': 'sharperx' }
+  });
+  if (!resp.ok) return null;
+  const data = await resp.json();
+  if (!Array.isArray(data)) return null;
+  return data.filter(i => !i.pull_request);
+}
+
+// ─── GITHUB FILE FETCH (shared) ──────────
+
+async function fetchGitHubFile(repo, file, token) {
+  const url = `https://api.github.com/repos/${repo}/contents/${file}`;
+  const resp = await fetch(url, {
+    headers: { 'Authorization': `Bearer ${token}`, 'Accept': 'application/vnd.github.raw+json', 'User-Agent': 'sharperx' }
+  });
+  if (resp.status === 404) return null;
+  if (!resp.ok) return null;
+  return await resp.text();
+}
+
+// ─── EVENING REMINDER ─────────────────────
+
+async function sendEveningReminder(env) {
+  const today = new Date().toISOString().split('T')[0];
+  const { rows: apps } = await queryTurso(
+    env.TURSO_URL, env.tursoauthtoken,
+    'SELECT id, name, display_name FROM apps', []
+  );
+  const lines = ['\u{1F4CB} *Daily Summary*', ''];
+
+  for (const app of apps) {
+    const { rows: checkin } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+      "SELECT c.focus_hours, (SELECT COUNT(*) FROM commits WHERE app_id = c.app_id AND date(committed_at) = ?) as commits FROM checkins c WHERE c.app_id = ? AND c.date = ?",
+      [today, app.id, today]);
+    const d = checkin[0] || {};
+    const { rows: goal } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+      'SELECT goal, achieved FROM daily_goals WHERE app_id = ? AND date = ?',
+      [app.id, today]);
+    const hours = parseFloat(d.focus_hours) || 0;
+    const commits = parseInt(d.commits) || 0;
+    const achieved = goal[0]?.achieved ? '\u2705' : goal[0]?.goal ? '\u23F3' : '';
+    lines.push(`${app.display_name}: ${hours}h | ${commits} commits ${achieved}`);
+  }
+
+  lines.push('');
+  lines.push(`\u{1F517} [Dashboard](${env.DASHBOARD_URL || 'https://sharperx.pages.dev'})`);
+  lines.push('');
+  lines.push('To correct:');
+  lines.push('```');
+  lines.push('app: [name]');
+  lines.push('hours: [actual]');
+  lines.push('goal_achieved: yes/no');
+  lines.push('note: [anything missed]');
+  lines.push('```');
+  await sendTelegram(env, lines.join('\n'));
+}
+
+// ─── DAILY EMAIL REPORT ───────────────────
+
+async function sendDailyReport(env) {
+  const today = new Date().toISOString().split('T')[0];
+  const dayName = DAY_NAMES[new Date().getDay()];
+
+  const { rows: apps } = await queryTurso(
+    env.TURSO_URL, env.tursoauthtoken,
+    'SELECT id, name, display_name FROM apps',
+    []
+  );
+
+  if (!env.RESEND_API_KEY) return;
+
+  let subject = `SharperX \u2014 ${dayName}: `;
+  const appSummaries = [];
+  const bodyParts = ['<h1>SharperX Daily Report</h1>', `<p><strong>${dayName}, ${today}</strong></p>`, '<hr>'];
+
+  for (const app of apps) {
+    const { rows: checkin } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+      `SELECT c.focus_hours, c.bugs_found, c.bugs_fixed, c.goal_achieved, c.auto_hours_est, c.hours_corrected,
+        (SELECT COUNT(*) FROM commits WHERE app_id = c.app_id AND date(committed_at) = ?) as commits
+       FROM checkins c WHERE c.app_id = ? AND c.date = ?`,
+      [today, app.id, today]);
+    const d = checkin[0] || { focus_hours: 0, bugs_found: 0, bugs_fixed: 0, commits: 0, goal_achieved: null, auto_hours_est: null, hours_corrected: null };
+
+    const { rows: goal } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+      'SELECT goal, achieved FROM daily_goals WHERE app_id = ? AND date = ?', [app.id, today]);
+
+    const { rows: changelog } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+      'SELECT description FROM changelog_entries WHERE app_id = ? AND date = ?', [app.id, today]);
+
+    const dayOfWeek = new Date().getDay();
+    const monday = new Date(Date.now() - (dayOfWeek === 0 ? 6 : dayOfWeek - 1) * 86400000).toISOString().split('T')[0];
+    const { rows: weekTotal } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+      "SELECT COALESCE(SUM(focus_hours), 0) as total_hours FROM checkins WHERE app_id = ? AND date >= ?",
+      [app.id, monday]);
+    const { rows: target } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+      'SELECT weekly_hour_target FROM apps WHERE id = ?', [app.id]);
+
+    if (parseFloat(d.focus_hours) > 0 || parseInt(d.commits) > 0) {
+      appSummaries.push(`${app.display_name} ${d.focus_hours}hrs`);
+    }
+
+    bodyParts.push(`<h2>${app.display_name}</h2>`);
+    bodyParts.push('<table border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse">');
+    if (goal[0]) {
+      bodyParts.push(`<tr><td><strong>Goal</strong></td><td>${goal[0].goal}</td><td>${goal[0].achieved ? '\u2705' : '\u23F3'}</td></tr>`);
+    }
+    bodyParts.push(`<tr><td><strong>Hours</strong></td><td>${d.focus_hours}${d.hours_corrected ? ` (corr ${d.hours_corrected})` : ''}</td><td></td></tr>`);
+    bodyParts.push(`<tr><td><strong>Commits</strong></td><td>${d.commits}</td><td></td></tr>`);
+    bodyParts.push(`<tr><td><strong>Bugs Found</strong></td><td>${d.bugs_found}</td><td></td></tr>`);
+    bodyParts.push(`<tr><td><strong>Bugs Fixed</strong></td><td>${d.bugs_fixed}</td><td></td></tr>`);
+    if (changelog.length > 0) {
+      bodyParts.push(`<tr><td><strong>Changelog</strong></td><td colspan="2"><ul>${changelog.map(c => `<li>${c.description}</li>`).join('')}</ul></td></tr>`);
+    }
+    bodyParts.push('</table>');
+    bodyParts.push(`<p>Week: <strong>${Math.round(parseFloat(weekTotal[0]?.total_hours || 0) * 10) / 10}h</strong> / ${target[0]?.weekly_hour_target || 0}h target</p>`);
+    bodyParts.push('<hr>');
+  }
+
+  subject += appSummaries.join(' + ') || 'No activity';
+
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font-family:sans-serif;max-width:600px;margin:0 auto;padding:20px;color:#333}h1{color:#6C63FF}table{width:100%}td{padding:8px 12px}tr:nth-child(even){background:#f5f5f5}</style></head><body>${bodyParts.join('\n')}</body></html>`;
+
+  const resp = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { 'Authorization': `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      from: 'SharperX <reports@sharperx.dev>',
+      to: env.USER_EMAIL || 'minz@sharperx.dev',
+      subject,
+      html
+    })
+  });
+  if (!resp.ok) {
+    const err = await resp.text();
+    console.error(`${new Date().toISOString()} email error: ${resp.status}: ${err}`);
+  }
+}
+
+// ─── DASHBOARD API ─────────────────────────
+
+async function getDashboardData(env) {
+  const [checkins, commits, changelog, bugs, goals, streaks, flags] = await Promise.all([
+    queryTurso(env.TURSO_URL, env.tursoauthtoken,
+      `SELECT c.*, a.display_name, a.color, a.name as app_name FROM checkins c JOIN apps a ON c.app_id = a.id ORDER BY c.date DESC, c.created_at DESC LIMIT 200`, []),
+    queryTurso(env.TURSO_URL, env.tursoauthtoken,
+      `SELECT co.*, a.display_name, a.name as app_name, a.color FROM commits co JOIN apps a ON co.app_id = a.id ORDER BY co.committed_at DESC LIMIT 200`, []),
+    queryTurso(env.TURSO_URL, env.tursoauthtoken,
+      `SELECT ce.*, a.name as app_name FROM changelog_entries ce JOIN apps a ON ce.app_id = a.id ORDER BY ce.date DESC LIMIT 100`, []),
+    queryTurso(env.TURSO_URL, env.tursoauthtoken,
+      `SELECT b.*, a.name as app_name FROM bug_entries b JOIN apps a ON b.app_id = a.id ORDER BY b.created_at DESC LIMIT 100`, []),
+    queryTurso(env.TURSO_URL, env.tursoauthtoken,
+      `SELECT dg.*, a.name as app_name FROM daily_goals dg JOIN apps a ON dg.app_id = a.id ORDER BY dg.date DESC LIMIT 200`, []),
+    queryTurso(env.TURSO_URL, env.tursoauthtoken,
+      `SELECT s.*, a.name as app_name FROM streak s JOIN apps a ON s.app_id = a.id`, []),
+    queryTurso(env.TURSO_URL, env.tursoauthtoken,
+      `SELECT f.*, a.name as app_name FROM blindspot_flags f JOIN apps a ON f.app_id = a.id ORDER BY f.created_at DESC LIMIT 50`, [])
+  ]);
+  return { checkins: checkins.rows, commits: commits.rows, changelog: changelog.rows, bugs: bugs.rows, goals: goals.rows, streaks: streaks.rows, flags: flags.rows };
+}
+
+async function getCompareAll(env) {
+  const { rows: apps } = await queryTurso(env.TURSO_URL, env.tursoauthtoken, 'SELECT id, name, display_name FROM apps', []);
+  const today = new Date().toISOString().split('T')[0];
+  const yesterday = new Date(Date.now() - 86400000).toISOString().split('T')[0];
+  const monday = getMonday(new Date());
+  const lastMonday = new Date(monday + 'T00:00:00Z');
+  lastMonday.setDate(lastMonday.getDate() - 7);
+  const lastMondayStr = lastMonday.toISOString().split('T')[0];
+
+  const results = await Promise.all(apps.map(async (app) => {
+    const [todayMetrics, yesterdayMetrics, thisWeek, lastWeek] = await Promise.all([
+      getDayMetrics(env.TURSO_URL, env.tursoauthtoken, app.id, today),
+      getDayMetrics(env.TURSO_URL, env.tursoauthtoken, app.id, yesterday),
+      getWeekMetrics(env.TURSO_URL, env.tursoauthtoken, app.id, monday),
+      getWeekMetrics(env.TURSO_URL, env.tursoauthtoken, app.id, lastMondayStr)
+    ]);
+    return {
+      name: app.name,
+      display_name: app.display_name,
+      today: todayMetrics,
+      yesterday: yesterdayMetrics,
+      daily_delta: calcDelta(todayMetrics, yesterdayMetrics),
+      this_week: thisWeek,
+      last_week: lastWeek,
+      weekly_delta: calcDelta(thisWeek, lastWeek),
+      rolling: []
+    };
+  }));
+  return { apps: results };
+}
+
+function rankValue(type, desc) {
+  const s = (type + ' ' + desc).toLowerCase();
+  if (s.includes('pipeline') || s.includes('mvp')) return 10;
+  if (s.includes('dashboard') || s.includes('telegram')) return 9;
+  if (s.includes('sync') || s.includes('github api')) return 8;
+  if (s.includes('cron') || s.includes('check-in')) return 7;
+  if (s.includes('schema') || s.includes('db')) return 6;
+  if (s.includes('web') || s.includes('react')) return 5;
+  if (s.includes('script') || s.includes('helper')) return 4;
+  if (s.includes('workflow') || s.includes('action')) return 3;
+  return 1;
+}
+
+async function getFeaturesRanked(env) {
+  const { rows } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+    'SELECT DISTINCT type, description FROM changelog_entries', []);
+  const ranked = rows.map(r => ({
+    type: r.type, description: r.description, value: rankValue(r.type, r.description)
+  })).sort((a, b) => b.value - a.value);
+  const grouped = {};
+  for (const f of ranked) {
+    grouped[f.type] = grouped[f.type] || [];
+    grouped[f.type].push(f);
+  }
+  return { features: ranked, grouped };
+}
+
+// ─── UTILITIES ─────────────────────────────
+
+async function queryTurso(url, token, sql, params) {
+  const resp = await fetch(url, {
+    method: 'POST',
+    headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ statements: [{ q: sql, params }] })
+  });
+  const data = await resp.json();
+  const result = Array.isArray(data) ? data[0] : data;
+  if (result.error) throw new Error(result.error.message || JSON.stringify(result.error));
+  const cols = result.results?.columns || [];
+  const rows = result.results?.rows || [];
+  return { rows: rows.map(r => { const obj = {}; cols.forEach((col, i) => { obj[col] = r[i] ?? null; }); return obj; }) };
+}
+
 async function sendTelegram(env, text) {
   const url = `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`;
   await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      chat_id: Number(env.TELEGRAM_CHAT_ID),
-      text,
-      parse_mode: 'Markdown'
-    })
+    body: JSON.stringify({ chat_id: Number(env.TELEGRAM_CHAT_ID), text, parse_mode: 'Markdown' })
   });
 }
