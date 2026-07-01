@@ -7,6 +7,7 @@
  */
 
 import { getDayMetrics, getWeekMetrics, getRollingWeeks, calcDelta, getMonday } from '../lib/compare.js';
+import { triangulate } from '../lib/triangulation.js';
 
 const SECTIONS = { '### Added': 'added', '### Fixed': 'fixed', '### Changed': 'changed', '### Next': 'next' };
 const FIX_KEYWORDS = /\b(fix|bug|hotfix|patch|bugfix)\b/i;
@@ -14,7 +15,7 @@ const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const APPS = [
   { name: 'labanvang', display: 'Labanvang', emoji: '\u{1F7E1}' },
   { name: 'shadora', display: 'Shadora', emoji: '\u{1F311}' },
-  { name: 'health-tracker', display: 'Health Tracker', emoji: '\u{1F3E5}' }
+  { name: 'anan', display: 'Anan', emoji: '\u{1F3E5}' }
 ];
 
 export default {
@@ -34,6 +35,10 @@ export default {
   },
 
   async fetch(request, env) {
+    const corsHeaders = { 'access-control-allow-origin': '*' };
+    if (request.method === 'OPTIONS') {
+      return new Response(null, { status: 204, headers: { ...corsHeaders, 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-allow-headers': 'Content-Type, X-API-Key' } });
+    }
     try {
       const url = new URL(request.url);
       const path = url.pathname;
@@ -106,16 +111,139 @@ export default {
         return new Response(JSON.stringify({ weeks }), { status: 200, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } });
       }
 
-      if (path === '/api/changelog/features') {
-        const features = await getFeaturesRanked(env);
-        return new Response(JSON.stringify(features), { status: 200, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } });
+      const matchAwProject = path.match(/^\/api\/aw\/project\/(.+)$/);
+      if (matchAwProject) {
+        const { rows: appRows } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+          'SELECT id, name FROM apps WHERE name = ?', [matchAwProject[1]]);
+        if (!appRows[0]) return new Response('Not found', { status: 404, headers: corsHeaders });
+        const appId = appRows[0].id;
+        const today = new Date().toISOString().split('T')[0];
+        const dayOfWeek = new Date().getDay();
+        const monday = new Date(Date.now() - (dayOfWeek === 0 ? 6 : dayOfWeek - 1) * 86400000).toISOString().split('T')[0];
+        const lastMonday = new Date(new Date(monday + 'T00:00:00Z').getTime() - 7 * 86400000).toISOString().split('T')[0];
+
+        const [
+          { rows: todayAwRows },
+          { rows: weekAwRows },
+          { rows: lastWeekAwRows },
+          { rows: topSessionsRows },
+          { rows: commitsTodayRows },
+          { rows: manualCheckinRows }
+        ] = await Promise.all([
+          queryTurso(env.TURSO_URL, env.tursoauthtoken,
+            'SELECT total_mins FROM aw_project_daily WHERE app_id = ? AND date = ?', [appId, today]),
+          queryTurso(env.TURSO_URL, env.tursoauthtoken,
+            'SELECT COALESCE(SUM(total_mins), 0) as mins FROM aw_project_daily WHERE app_id = ? AND date >= ? AND date <= ?', [appId, monday, today]),
+          queryTurso(env.TURSO_URL, env.tursoauthtoken,
+            'SELECT COALESCE(SUM(total_mins), 0) as mins FROM aw_project_daily WHERE app_id = ? AND date >= ? AND date < ?', [appId, lastMonday, monday]),
+          queryTurso(env.TURSO_URL, env.tursoauthtoken, `
+            SELECT app_name, window_title, SUM(duration_mins) as mins
+            FROM aw_sessions WHERE app_id = ? AND date = ? AND category = 'project'
+            GROUP BY app_name, window_title ORDER BY mins DESC LIMIT 5
+          `, [appId, today]),
+          queryTurso(env.TURSO_URL, env.tursoauthtoken,
+            "SELECT COUNT(*) as cnt FROM commits WHERE app_id = ? AND date(committed_at) = ?", [appId, today]),
+          queryTurso(env.TURSO_URL, env.tursoauthtoken,
+            "SELECT focus_hours FROM checkins WHERE app_id = ? AND date = ?", [appId, today])
+        ]);
+
+        const awToday = todayAwRows[0] ? todayAwRows[0].total_mins / 60 : 0;
+        const awWeek = parseFloat(weekAwRows[0]?.mins) / 60 || 0;
+        const awLastWeek = parseFloat(lastWeekAwRows[0]?.mins) / 60 || 0;
+        const weekDelta = awLastWeek > 0 ? Math.round(((awWeek - awLastWeek) / awLastWeek) * 100) : 0;
+        const gitEstHours = (parseInt(commitsTodayRows[0]?.cnt) || 0) * 0.5;
+        const manualHours = parseFloat(manualCheckinRows[0]?.focus_hours) || 0;
+
+        return new Response(JSON.stringify({
+          today_hrs: Math.round(awToday * 10) / 10,
+          week_hrs: Math.round(awWeek * 10) / 10,
+          last_week_hrs: Math.round(awLastWeek * 10) / 10,
+          week_delta_pct: weekDelta,
+          direction: weekDelta > 0 ? 'up' : weekDelta < 0 ? 'down' : 'flat',
+          top_apps: topSessionsRows.map(r => ({ app: r.app_name, title: r.window_title, mins: Math.round(r.mins) })),
+          comparison: {
+            aw_hrs: Math.round(awToday * 10) / 10,
+            git_est_hrs: gitEstHours,
+            manual_hrs: manualHours
+          }
+        }), { status: 200, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } });
       }
 
-      return new Response('SharperX daily-ping. Use /morning /remind /email /changelog /bugs /sync /dashboard /api/compare/*', { status: 200 });
+      if (path === '/api/aw/weekly') {
+        const weekStart = url.searchParams.get('week_start');
+        if (!weekStart) return new Response('Missing week_start', { status: 400, headers: corsHeaders });
+        const weekEnd = new Date(new Date(weekStart + 'T00:00:00Z').getTime() + 6 * 86400000).toISOString().split('T')[0];
+        const lastWeekStart = new Date(new Date(weekStart + 'T00:00:00Z').getTime() - 7 * 86400000).toISOString().split('T')[0];
+        const lastWeekEnd = new Date(new Date(lastWeekStart + 'T00:00:00Z').getTime() + 6 * 86400000).toISOString().split('T')[0];
+
+        const fetchWeek = async (start, end) => {
+          const { rows: days } = await queryTurso(env.TURSO_URL, env.tursoauthtoken, `
+            SELECT date, digital_focus_ratio, effective_hours, distraction_mins, project_mins, context_switches
+            FROM aw_daily_summary WHERE date >= ? AND date <= ? ORDER BY date
+          `, [start, end]);
+          const agg = days.reduce((a, d) => ({
+            total_effective_hrs: a.total_effective_hrs + parseFloat(d.effective_hours || 0),
+            total_distraction_hrs: a.total_distraction_hrs + (parseFloat(d.distraction_mins || 0) / 60),
+            total_project_hrs: a.total_project_hrs + (parseFloat(d.project_mins || 0) / 60),
+            focus_sum: a.focus_sum + parseFloat(d.digital_focus_ratio || 0),
+            count: a.count + 1
+          }), { total_effective_hrs: 0, total_distraction_hrs: 0, total_project_hrs: 0, focus_sum: 0, count: 0 });
+          return {
+            days: days.map(d => ({ ...d, digital_focus_ratio: Math.round(parseFloat(d.digital_focus_ratio) * 100), effective_hours: Math.round(parseFloat(d.effective_hours) * 10) / 10, distraction_mins: Math.round(parseFloat(d.distraction_mins)), project_mins: Math.round(parseFloat(d.project_mins)) })),
+            aggregates: {
+              avg_focus_ratio: agg.count > 0 ? Math.round((agg.focus_sum / agg.count) * 100) : 0,
+              total_effective_hrs: Math.round(agg.total_effective_hrs * 10) / 10,
+              total_distraction_hrs: Math.round(agg.total_distraction_hrs * 10) / 10,
+              total_project_hrs: Math.round(agg.total_project_hrs * 10) / 10
+            }
+          };
+        };
+
+        const [thisWeek, lastWeek] = await Promise.all([
+          fetchWeek(weekStart, weekEnd),
+          fetchWeek(lastWeekStart, lastWeekEnd)
+        ]);
+
+        // Per-app project daily data for the week
+        const { rows: apps } = await queryTurso(env.TURSO_URL, env.tursoauthtoken, 'SELECT id, name FROM apps', []);
+        const appDays = {};
+        for (const app of apps) {
+          const { rows } = await queryTurso(env.TURSO_URL, env.tursoauthtoken, `
+            SELECT date, total_mins FROM aw_project_daily WHERE app_id = ? AND date >= ? AND date <= ? ORDER BY date
+          `, [app.id, weekStart, weekEnd]);
+          if (rows.length > 0) appDays[app.name] = rows.map(r => ({ date: r.date, mins: Math.round(parseFloat(r.total_mins)) }));
+        }
+
+        return new Response(JSON.stringify({ this_week: thisWeek, last_week: lastWeek, app_days: appDays }), {
+          status: 200, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' }
+        });
+      }
+
+      if (path === '/api/aw/context') {
+        const today = new Date().toISOString().split('T')[0];
+        const { rows: summary } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+          'SELECT * FROM aw_daily_summary WHERE date = ?', [today]);
+        const { rows: topByCategory } = await queryTurso(env.TURSO_URL, env.tursoauthtoken, `
+          SELECT category, app_name, window_title, SUM(duration_mins) as mins
+          FROM aw_sessions WHERE date = ?
+          GROUP BY category, app_name, window_title
+          ORDER BY category, mins DESC
+        `, [today]);
+        const topApps = {};
+        for (const r of topByCategory) {
+          if (!topApps[r.category]) topApps[r.category] = [];
+          if (topApps[r.category].length < 3) topApps[r.category].push({ app: r.app_name, title: r.window_title, mins: Math.round(r.mins) });
+        }
+        return new Response(JSON.stringify({ summary: summary[0] || null, topApps }), {
+          status: 200, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' }
+        });
+      }
+
+      return new Response('SharperX daily-ping. Use /morning /remind /email /changelog /bugs /sync /dashboard /api/compare/* /api/aw/context', { status: 200, headers: corsHeaders });
     } catch (err) {
       console.error(`${new Date().toISOString()} daily-ping fetch error: ${err.message}`);
       const body = JSON.stringify({ error: err.message, stack: err.stack });
-      return new Response(body, { status: 500, headers: { 'content-type': 'application/json' } });
+      return new Response(body, { status: 500, headers: { 'content-type': 'application/json', ...corsHeaders } });
     }
   }
 };
@@ -486,6 +614,27 @@ async function sendDailyReport(env) {
   }
 
   subject += appSummaries.join(' + ') || 'No activity';
+
+  // ── Triangulation insights ──
+  try {
+    const { rows: awRow } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+      'SELECT * FROM aw_daily_summary WHERE date = ?', [today]);
+    if (awRow.length > 0) {
+      const { rows: commitCount } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+        "SELECT COUNT(*) as cnt FROM commits WHERE date(committed_at) = ?", [today]);
+      const { rows: totalHours } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+        "SELECT COALESCE(SUM(focus_hours), 0) as hrs FROM checkins WHERE date = ?", [today]);
+      const insights = triangulate(awRow[0], { count: parseInt(commitCount[0]?.cnt) || 0 }, { hours_reported: parseFloat(totalHours[0]?.hrs) || 0 });
+      if (insights.length > 0) {
+        bodyParts.push('<h2>Insights</h2>');
+        bodyParts.push('<ul>');
+        for (const ins of insights) {
+          bodyParts.push(`<li>${ins.message}</li>`);
+        }
+        bodyParts.push('</ul><hr>');
+      }
+    }
+  } catch (_) {}
 
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font-family:sans-serif;max-width:600px;margin:0 auto;padding:20px;color:#333}h1{color:#6C63FF}table{width:100%}td{padding:8px 12px}tr:nth-child(even){background:#f5f5f5}</style></head><body>${bodyParts.join('\n')}</body></html>`;
 

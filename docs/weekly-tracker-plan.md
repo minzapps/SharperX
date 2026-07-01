@@ -71,7 +71,7 @@ weekly-tracker/
 -- Apps table (static, your 3 apps)
 CREATE TABLE apps (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  name TEXT NOT NULL,          -- 'labanvang', 'shadora', 'health-tracker'
+  name TEXT NOT NULL,          -- 'labanvang', 'shadora', 'anan'
   display_name TEXT,
   github_repo TEXT,            -- 'username/repo' for commit tracking
   color TEXT,                  -- '#F5C518', '#1a1a2e', '#22c55e'
@@ -262,7 +262,7 @@ Bot: "📊 WEEK 24 REPORT — BOA Analysis
 ```
 [ ] T01 — Create Supabase project + get credentials
 [ ] T02 — Run migration 001_schema.sql
-[ ] T03 — Seed apps table (labanvang, shadora, health-tracker)
+[ ] T03 — Seed apps table (labanvang, shadora, anan)
 [ ] T04 — Create Telegram bot via @BotFather, get token
 [ ] T05 — Set up Vercel project + connect GitHub repo
 [ ] T06 — Create .env file with all credentials
@@ -326,7 +326,7 @@ ANTHROPIC_API_KEY=         # For weekly report generation
 # App Config
 APP_LABANVANG_REPO=username/labanvang
 APP_SHADORA_REPO=username/shadora
-APP_HEALTH_REPO=username/health-tracker
+APP_HEALTH_REPO=minzapps/anan
 ```
 
 ---
@@ -348,7 +348,7 @@ START WITH PHASE 1 + 2 only:
 3. Build daily-ping edge function that:
    - Sends 9AM morning goal prompt based on weekday schedule
    - Sends 9PM check-in prompt
-   - Uses schedule: Mon/Tue=labanvang, Wed/Thu=shadora, Fri=health-tracker
+    - Uses schedule: Mon/Tue=labanvang, Wed/Thu=shadora, Fri=anan
 
 Use .env for all credentials. No hardcoded values.
 Generate only the backend first. I will review before frontend.

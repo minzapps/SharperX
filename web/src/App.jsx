@@ -5,6 +5,9 @@ import CheckinTable from './components/CheckinTable';
 import ComparisonCard from './components/ComparisonCard';
 import RollingTrendChart from './components/RollingTrendChart';
 import ProjectChangelog from './components/ProjectChangelog';
+import ContextPanel from './components/ContextPanel';
+import AppTimeBreakdown from './components/AppTimeBreakdown';
+import AwWeeklyChart from './components/AwWeeklyChart';
 
 function getWeekStart(d) {
   const date = new Date(d);
@@ -64,10 +67,17 @@ export default function App() {
   const [compareWeek, setCompareWeek] = useState({});
   const [rollingTrends, setRollingTrends] = useState({});
   const [features, setFeatures] = useState([]);
+  const [awContext, setAwContext] = useState(null);
+  const [awProjectData, setAwProjectData] = useState({});
+  const [awWeeklyData, setAwWeeklyData] = useState(null);
+  const [awLastWeekData, setAwLastWeekData] = useState(null);
+  const [awTopApps, setAwTopApps] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [tab, setTab] = useState('week');
   const [weekOffset, setWeekOffset] = useState(0);
+  const [compareExpanded, setCompareExpanded] = useState(false);
+  const [changelogExpanded, setChangelogExpanded] = useState(false);
 
   const today = new Date();
   const todayStr = getDateStr(today);
@@ -142,6 +152,36 @@ export default function App() {
           const fResp = await fetch(base + '/api/changelog/features');
           if (fResp.ok) setFeatures((await fResp.json()).features || []);
         } catch (_) {}
+
+        // AW context
+        try {
+          const awResp = await fetch(base + '/api/aw/context');
+          if (awResp.ok) {
+            const aw = await awResp.json();
+            setAwContext(aw.summary);
+            setAwTopApps(aw.topApps || {});
+          }
+        } catch (_) {}
+
+        // AW per-project data
+        const awProject = {};
+        for (const app of APPS) {
+          try {
+            const r = await fetch(base + '/api/aw/project/' + app.name);
+            if (r.ok) awProject[app.name] = await r.json();
+          } catch (_) {}
+        }
+        setAwProjectData(awProject);
+
+        // AW weekly data
+        try {
+          const r = await fetch(base + '/api/aw/weekly?week_start=' + weekStartStr);
+          if (r.ok) {
+            const w = await r.json();
+            setAwWeeklyData({ ...w.this_week, app_days: w.app_days });
+            setAwLastWeekData(w.last_week);
+          }
+        } catch (_) {}
       } catch (e) {
         setError(e.message);
       } finally {
@@ -194,6 +234,25 @@ export default function App() {
         </div>
       </header>
 
+      <div className="top-grid">
+        <ContextPanel summary={awContext} topApps={awTopApps} />
+        <AwWeeklyChart data={awWeeklyData} lastWeekData={awLastWeekData} />
+        {sortedApps.some(a => rollingTrends[a.name]?.weeks) && (
+          <section className="trends-section">
+            <h2>Trends</h2>
+            <div className="trends-grid">
+              {sortedApps.map(app => {
+                const data = rollingTrends[app.name]?.weeks;
+                if (!data) return null;
+                return (
+                  <RollingTrendChart key={app.name} data={data} appColor={app.color} />
+                );
+              })}
+            </div>
+          </section>
+        )}
+      </div>
+
       <div className="columns">
         {sortedApps.map((app) => {
           const appCheckins = checkins.filter(c => c.app_name === app.name);
@@ -213,6 +272,7 @@ export default function App() {
               curLabel={activeTab.label}
               prevLabel={activeTab.prevLabel}
               isDaily={isDaily}
+              awData={awProjectData[app.name]}
             />
           );
         })}
@@ -238,34 +298,26 @@ export default function App() {
                 delta={cd.delta}
                 label={app.display_name}
                 metrics={metrics}
+                showAll={compareExpanded}
               />
             );
           })}
         </div>
+        <button className="compare-toggle" onClick={() => setCompareExpanded(e => !e)}>
+          {compareExpanded ? 'Show less' : 'Show all'}
+        </button>
       </section>
-
-      {sortedApps.some(a => rollingTrends[a.name]?.weeks) && (
-        <section className="trends-section">
-          <h2>Trends</h2>
-          <div className="trends-grid">
-            {sortedApps.map(app => {
-              const data = rollingTrends[app.name]?.weeks;
-              if (!data) return null;
-              return (
-                <RollingTrendChart key={app.name} data={data} appColor={app.color} />
-              );
-            })}
-          </div>
-        </section>
-      )}
 
       <section className="comparison-section">
         <h2>Feature Changelog</h2>
         <div className="comparison-grid">
           {sortedApps.map(app => (
-            <ProjectChangelog key={app.name} app={app} changelog={changelog} />
+            <ProjectChangelog key={app.name} app={app} changelog={changelog} showAll={changelogExpanded} />
           ))}
         </div>
+        <button className="compare-toggle" onClick={() => setChangelogExpanded(e => !e)}>
+          {changelogExpanded ? 'Show less' : 'Show all'}
+        </button>
       </section>
 
       <section className="logs">

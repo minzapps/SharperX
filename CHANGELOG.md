@@ -22,7 +22,7 @@
   ⚠ Missing: •ROADMAP.md •BUGS.md •FIXES.md
   📭 No commits — skipping
 
-━━━ health-tracker ━━━
+━━━ anan ━━━
   ⚠ Not found — skipping
 
 📨 Sent missing-files suggestion to Telegram

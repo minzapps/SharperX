@@ -1,7 +1,6 @@
 ---
 name: db-agent
 description: Use when creating or modifying database schema, migrations, or Turso queries
-model: deepseek/deepseek-chat
 temperature: 0
 ---
 

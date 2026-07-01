@@ -1,7 +1,6 @@
 ---
 name: telegram-agent
 description: Use when building or debugging Telegram bot logic, parsing check-ins, or sending messages
-model: deepseek/deepseek-chat
 temperature: 0
 ---
 

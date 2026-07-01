@@ -1,19 +1,20 @@
 # SharperX — Project Rules & Session State
 > OpenCode AGENTS.md — commit this file to Git
 
-## Current Session State (V1 deployed + Comparison Engine)
-- **3 workers deployed** on Cloudflare Workers free plan (3/5 cron slots used):
-  - `sharperx-daily-ping` — cron `0 14 * * 1-6` (7AM PDT Mon-Sat), runs auto-track + reminder + email + comparison API
+## Current Session State (V2 AW Tracking — All 9 Tasks Done)
+- **4 workers deployed** on Cloudflare Workers free plan (3/5 cron slots used):
+  - `sharperx-daily-ping` — cron `0 14 * * 1-6` (7AM PDT Mon-Sat), runs auto-track + reminder + email + comparison API + triangulation insights
   - `sharperx-weekly-report` — cron `0 16 * * SUN` (9AM PDT Sun), runs Sunday weekly report with week-over-week delta
   - `sharperx-telegram-webhook` — 0 crons, webhook at `https://sharperx-telegram-webhook.minza.workers.dev`
+  - `sharperx-aw-ingest` — 0 crons, receives AW data at `https://sharperx-aw-ingest.minza.workers.dev/api/aw-ingest`
 - **Web dashboard**: `https://sharperx.pages.dev/` (Cloudflare Pages, Vite React)
-- **Comparison engine**: `/workers/lib/compare.js` — `getDayMetrics`, `getWeekMetrics`, `calcDelta`, `getRollingWeeks`
-- **API endpoints** (daily-ping): `/morning`, `/remind`, `/email`, `/changelog`, `/bugs`, `/sync`, `/dashboard`, `/api/compare/all`, `/api/compare/today/:app`, `/api/compare/week/:app`, `/api/compare/rolling/:app`
-- **Dashboard components**: `AppColumn` (metrics + compare-row), `ComparisonCard` (delta table), `RollingTrendChart` (4-week line chart with metric selector)
-- **Telegram daily delta**: After evening check-in, shows % change vs yesterday for hours + commits
+- **Shared libs**: `/workers/lib/compare.js` (metrics/deltas), `triangulation.js` (4 pattern detectors), `aw-mapping.js` (AW categorization)
+- **API endpoints** (daily-ping): `/morning`, `/remind`, `/email`, `/changelog`, `/bugs`, `/sync`, `/dashboard`, `/api/compare/all`, `/api/compare/today/:app`, `/api/compare/week/:app`, `/api/compare/rolling/:app`, `/api/aw/weekly`
+- **Dashboard components**: `AppColumn` (metrics + compare-row), `ComparisonCard` (delta table), `RollingTrendChart` (4-week line chart), `ContextPanel` (today's AW breakdown), `AppTimeBreakdown` (per-app AW vs Git vs Manual), `AwWeeklyChart` (weekly focus trend with metric selector)
+- **Telegram evening reply**: Per-app hours + vs yesterday delta + 📊 AW summary (projects/effective/AI hrs, vs yesterday focus delta) + triangulation insight (max 1)
 - **Telegram weekly delta**: In Sunday weekly report, shows % change vs last week for hours + commits
 - **Dashboard comparison**: Tab toggle (Today/This Week) with yesterday/last week comparison + % deltas per app
-- **Secrets set** on all 3 workers: `tursoauthtoken` (DB-level), `GITHUB_TOKEN`, `TELEGRAM_BOT_TOKEN`, `RESEND_API_KEY`
+- **Secrets set** on all 4 workers: `tursoauthtoken` (DB-level), `GITHUB_TOKEN`, `TELEGRAM_BOT_TOKEN`, `RESEND_API_KEY`, `AW_INGEST_SECRET`
 - **Env vars** on workers: `TURSO_URL`, `TELEGRAM_CHAT_ID`, `USER_EMAIL`, `DASHBOARD_URL`
 - **USER_EMAIL**: `mbui.asia@gmail.com` (updated from minz@sharperx.dev)
 - **Token**: Turso DB-level token, scope: full R/W on `sharperx` DB
@@ -23,7 +24,7 @@
 - **Subrequest strategy**: Individual steps via HTTP endpoints; cron runs full chain
 
 ## Project
-SharperX — personal work tracker for 3 indie apps: labanvang, shadora, health-tracker.
+SharperX — personal work tracker for 3 indie apps: labanvang, shadora, anan.
 Stack: Cloudflare Workers + Turso (SQLite) + Vercel (React) + Telegram Bot.
 
 ## Code Rules
@@ -62,13 +63,17 @@ SharperX/
 │   ├── telegram-webhook/
 │   ├── daily-ping/        ← consolidated: changelog, bugs, github, reminder, email
 │   ├── weekly-report/
-│   └── lib/               ← shared utils (compare.js)
+│   ├── aw-ingest/          ← POST /api/aw-ingest, batch sessions into Turso
+│   └── lib/               ← shared utils (compare.js, aw-mapping.js, triangulation.js)
 ├── /web                   ← Vite React dashboard
 │   └── /src
 ├── /db
-│   └── v1-migration.sql   ← migration script (8 new tables)
-└── /scripts
-    └── update-agents.sh
+│   ├── v1-migration.sql   ← migration script (8 new tables)
+│   └── v2-aw-migration.sql ← AW tracking tables (aw_sessions, aw_daily_summary, aw_project_daily)
+├── /scripts
+│   ├── aw-bridge.js       ← local script: pulls AW data, POSTs to worker
+│   ├── README.md          ← setup steps for scripts
+│   └── update-agents.sh
 ```
 
 ## Naming Conventions
@@ -82,9 +87,19 @@ SharperX/
 - Log errors with: timestamp + function name + error message.
 - Never silent failures — always console.error or Telegram alert.
 
+## AWS Auto-Tracking Infra
+- ActivityWatch runs locally on Mac (localhost:5600)
+- `/scripts/aw-bridge.js` pulls yesterday's events daily, POSTs to worker
+- `/workers/aw-ingest/` — receives events, batch-inserts into Turso
+- `/workers/lib/aw-mapping.js` — categorizes events (project/context categories)
+- Cron: `0 1 * * *` runs bridge daily (installed via crontab)
+- Tuning: review `unknown` category weekly, add patterns to `aw-mapping.js`
+- **Telegram AW summary**: After evening check-in, shows 📊 AW today (projects/effective/AI hrs, vs yesterday focus delta)
+- **Triangulation engine**: `/workers/lib/triangulation.js` — 4 rule-based detectors (screen_on_mind_off, deep_thinking, distraction_spike, over_reporting) appended to email + Telegram
+
 ## Cloudflare Workers Notes
 - Free plan: max 50 subrequests/invocation (DB queries + GitHub API + Telegram + Resend all count)
-- Max 5 cron triggers. Currently 3 used (daily-ping: 1, telegram-webhook: 0, weekly-report: 0 + pending 1)
+- Max 5 cron triggers. Currently 3 used (daily-ping: 1, telegram-webhook: 0, weekly-report: 0, aw-ingest: 0)
 - Secrets set via `wrangler secret put` (not env vars in wrangler.toml)
 - Env vars set via `wrangler.toml` [vars] for non-sensitive config
 - Cron uses `scheduled` handler; HTTP fetch for manual triggers / testing

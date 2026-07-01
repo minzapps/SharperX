@@ -8,7 +8,7 @@
 I'm building SharperX — a personal work tracker for 3 indie apps:
 - 🟡 labanvang (Mon/Tue — 14hr/week target)
 - 🌑 shadora (Wed/Thu — 14hr/week target)
-- 🏥 health-tracker (Fri — 7hr/week target)
+- 🏥 anan (Fri — 7hr/week target)
 
 Stack: Cloudflare Workers + Turso (SQLite) + Vercel (React) + Telegram Bot API
 Goal: V0 only — data flows, bot works, nothing fancy.
@@ -28,7 +28,7 @@ Create `/db/schema.sql` with these tables:
 
 apps:
   id UUID PK
-  name TEXT (labanvang | shadora | health-tracker)
+  name TEXT (labanvang | shadora | anan)
   display_name TEXT
   github_repo TEXT  -- 'username/repo'
   color TEXT        -- hex color
@@ -117,7 +117,7 @@ MORNING (9AM Vietnam time = UTC+7 → 2AM UTC):
 What's your ONE goal?
 Reply with your goal and I'll log it.
 ```
-(Detect app from weekday: Mon/Tue=labanvang, Wed/Thu=shadora, Fri=health-tracker, Sat=flex, Sun=rest)
+(Detect app from weekday: Mon/Tue=labanvang, Wed/Thu=shadora, Fri=anan, Sat=flex, Sun=rest)
 
 EVENING (9PM Vietnam = 2PM UTC):
 ```
@@ -190,7 +190,7 @@ Style: dark theme, minimal, no animations
 Colors:
 - labanvang: #F5C518
 - shadora: #6C63FF
-- health-tracker: #22c55e
+- anan: #22c55e
 - background: #0f0f0f
 - card: #1a1a1a
 - text: #e5e5e5
@@ -219,7 +219,7 @@ GITHUB_TOKEN=
 DASHBOARD_URL=https://your-tracker.vercel.app
 APP_LABANVANG_REPO=username/labanvang
 APP_SHADORA_REPO=username/shadora
-APP_HEALTH_REPO=username/health-tracker
+APP_HEALTH_REPO=username/anan
 ```
 
 `README.md` with setup steps:

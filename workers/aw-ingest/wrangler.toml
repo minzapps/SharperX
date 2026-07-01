@@ -1,0 +1,6 @@
+name = "sharperx-aw-ingest"
+main = "index.js"
+compatibility_date = "2025-04-01"
+
+[vars]
+TURSO_URL = "https://sharperx-minz.aws-us-east-2.turso.io"

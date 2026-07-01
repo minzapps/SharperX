@@ -7,8 +7,9 @@ function deltaBadge(v) {
   return { cls: 'delta-flat', icon: '\u2192', text: `${v > 0 ? '+' : ''}${v}%` };
 }
 
-export default function ComparisonCard({ app, current, previous, delta, label, metrics }) {
+export default function ComparisonCard({ app, current, previous, delta, label, metrics, showAll }) {
   const appColor = APPS.find(a => a.name === app)?.color || '#888';
+  const visible = showAll ? metrics : metrics.slice(0, 5);
 
   return (
     <div className="comparison-card">
@@ -23,7 +24,7 @@ export default function ComparisonCard({ app, current, previous, delta, label, m
           </tr>
         </thead>
         <tbody>
-          {metrics.map(m => {
+          {visible.map(m => {
             const cur = current?.[m] ?? 0;
             const prev = previous?.[m] ?? 0;
             const d = delta?.[m + '_delta'];

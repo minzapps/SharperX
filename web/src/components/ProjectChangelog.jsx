@@ -1,10 +1,6 @@
-import { useState } from 'react';
-
-export default function ProjectChangelog({ app, changelog }) {
-  const [expanded, setExpanded] = useState(false);
+export default function ProjectChangelog({ app, changelog, showAll }) {
   const items = (changelog || []).filter(c => c.app_name === app.name);
-  const visible = expanded ? items : items.slice(0, 5);
-  const hasMore = items.length > 5;
+  const visible = showAll ? items : items.slice(0, 5);
 
   if (items.length === 0) return null;
 
@@ -22,11 +18,6 @@ export default function ProjectChangelog({ app, changelog }) {
           </div>
         ))}
       </div>
-      {hasMore && (
-        <button className="project-changelog-toggle" onClick={() => setExpanded(e => !e)}>
-          {expanded ? 'Lite' : `Show all (${items.length})`}
-        </button>
-      )}
     </div>
   );
 }

@@ -7,8 +7,8 @@
  */
 
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const APP_EMOJIS = { labanvang: '\u{1F7E1}', shadora: '\u{1F311}', 'health-tracker': '\u{1F3E5}' };
-const APP_DISPLAY = { labanvang: 'Labanvang', shadora: 'Shadora', 'health-tracker': 'Health Tracker' };
+const APP_EMOJIS = { labanvang: '\u{1F7E1}', shadora: '\u{1F311}', anan: '\u{1F3E5}' };
+const APP_DISPLAY = { labanvang: 'Labanvang', shadora: 'Shadora', anan: 'Anan' };
 import { getWeekMetrics, calcDelta } from '../lib/compare.js';
 
 export default {

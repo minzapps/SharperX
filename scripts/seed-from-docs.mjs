@@ -42,7 +42,7 @@ const APP_KEYWORDS = {
   'sharperx': ['sharperx', 'tracker', 'dashboard', 'bot', 'telegram', 'cron', 'worker', 'wrangler', 'turso', 'libsql', 'vercel', 'vite', 'react', 'recharts', 'resend', 'github api', 'changelog', 'check-in', 'checkin', 'daily ping', 'weekly report', 'webhook', 'migration', 'schema', 'env', 'deploy'],
   'labanvang': ['labanvang', 'labanvang'],
   'shadora': ['shadora'],
-  'health-tracker': ['health-tracker', 'health tracker', 'health'],
+  'anan': ['anan'],
 };
 
 function detectApp(line, apps) {

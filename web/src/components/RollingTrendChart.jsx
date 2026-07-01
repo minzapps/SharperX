@@ -49,9 +49,11 @@ export default function RollingTrendChart({ data, appColor }) {
   const activeMetric = METRICS.find(m => m.key === metric) || METRICS[0];
   const JUN1 = '2026-06-01';
   const activeWeeks = (data || []).filter(w =>
-    (w.total_hours > 0 || w.total_commits > 0 || w.bugs_found > 0 || w.bugs_fixed > 0) &&
-    w.week_start >= JUN1
+    w.week_start >= JUN1 &&
+    (w.total_hours > 0 || w.total_commits > 0 || w.features_shipped > 0 || w.bugs_found > 0 || w.bugs_fixed > 0 || w.days_active > 0)
   );
+  if (activeWeeks.length === 0) return null;
+
   const chartData = activeWeeks.map(w => {
     const ow = getOrdinalWeek(w.week_start);
     return {

@@ -1,3 +1,5 @@
+import AppTimeBreakdown from './AppTimeBreakdown';
+
 function delta(v, prev) {
   if (prev === 0 && v === 0) return '—';
   if (prev === 0) return '↑new';
@@ -9,7 +11,7 @@ function delta(v, prev) {
 function num(v) { return isNaN(v) ? 0 : v; }
 function pct(a, b) { return a > 0 ? Math.round((num(b) / num(a)) * 100) : null; }
 
-export default function AppColumn({ app, checkins, prevCheckins, curCommits, prevCommits, bugs, goals, streaks, flags, curLabel, prevLabel, isDaily }) {
+export default function AppColumn({ app, checkins, prevCheckins, curCommits, prevCommits, bugs, goals, streaks, flags, curLabel, prevLabel, isDaily, awData }) {
   const hours = num(checkins.reduce((s, c) => s + num(parseFloat(c.focus_hours)), 0));
   const prevHours = num(prevCheckins.reduce((s, c) => s + num(parseFloat(c.focus_hours)), 0));
   const bugsFound = num(checkins.reduce((s, c) => s + num(parseInt(c.bugs_found)), 0));
@@ -22,8 +24,10 @@ export default function AppColumn({ app, checkins, prevCheckins, curCommits, pre
 
   return (
     <div className="app-column">
-      <h2 style={{ borderBottomColor: app.color, color: app.color }}>
-        {app.emoji} {app.display}
+      <h2 style={{ borderBottomColor: app.color }}>
+        <a href={app.repo} target="_blank" rel="noopener noreferrer" className="app-link" style={{ color: app.color }}>
+          {app.emoji} {app.display}
+        </a>
         {currentStreak > 0 && <span className="streak-badge">🔥{currentStreak}</span>}
       </h2>
 
@@ -69,6 +73,8 @@ export default function AppColumn({ app, checkins, prevCheckins, curCommits, pre
           </div>
         ))
       )}
+
+      <AppTimeBreakdown data={awData} appColor={app.color} />
     </div>
   );
 }

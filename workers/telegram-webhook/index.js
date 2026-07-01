@@ -8,10 +8,11 @@
 
 import { parseCheckin, formatConfirmation, formatHelp } from './parse.js';
 import { getDayMetrics, calcDelta } from '../lib/compare.js';
+import { triangulate } from '../lib/triangulation.js';
 
-const APP_NAMES = ['labanvang', 'shadora', 'health-tracker'];
-const APP_MAP = { 1: 'labanvang', 2: 'shadora', 3: 'health-tracker' };
-const APP_EMOJIS = { labanvang: '\u{1F7E1}', shadora: '\u{1F311}', 'health-tracker': '\u{1F3E5}' };
+const APP_NAMES = ['labanvang', 'shadora', 'anan'];
+const APP_MAP = { 1: 'labanvang', 2: 'shadora', 3: 'anan' };
+const APP_EMOJIS = { labanvang: '\u{1F7E1}', shadora: '\u{1F311}', anan: '\u{1F3E5}' };
 
 export default {
   async fetch(request, env) {
@@ -218,11 +219,64 @@ async function tryEveningConfirm(chatId, text, today, env) {
       } catch (_) {}
     }
 
+    const awSummary = await formatAwSummary(env, today);
+    if (awSummary) results.push('', awSummary);
+
+    // ── Triangulation insight (max 1) ──
+    try {
+      const { rows: awRow } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+        'SELECT * FROM aw_daily_summary WHERE date = ?', [today]);
+      if (awRow.length > 0) {
+        const { rows: commitCount } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+          "SELECT COUNT(*) as cnt FROM commits WHERE date(committed_at) = ?", [today]);
+        const { rows: totalHours } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+          "SELECT COALESCE(SUM(hours_corrected), 0) as hrs FROM checkins WHERE date = ?", [today]);
+        const insights = triangulate(awRow[0], { count: parseInt(commitCount[0]?.cnt) || 0 }, { hours_reported: parseFloat(totalHours[0]?.hrs) || 0 });
+        if (insights.length > 0) results.push(insights[0].message);
+      }
+    } catch (_) {}
+
     await sendTelegram(chatId, results.join('\n'), env);
     return true;
   }
 
   return false;
+}
+
+async function formatAwSummary(env, today) {
+  const yesterday = new Date(Date.now() - 86400000).toISOString().split('T')[0];
+  const { rows: todayRows } = await queryTurso(
+    env.TURSO_URL, env.tursoauthtoken,
+    'SELECT * FROM aw_daily_summary WHERE date = ?', [today]
+  );
+  if (todayRows.length === 0) return '\u{1F4CA} AW data syncs at 1AM';
+
+  const t = todayRows[0];
+  const lines = ['', '\u{1F4CA} AW today:'];
+  lines.push(`\u{2192} Projects: ${(t.project_mins / 60).toFixed(1)}hrs (${Math.round(t.digital_focus_ratio * 100)}% focus)`);
+
+  if (t.distraction_mins > 60) {
+    lines.push(`\u{2192} Distraction: ${(t.distraction_mins / 60).toFixed(1)}hrs \u{26A0}\u{FE0F}`);
+  }
+
+  lines.push(`\u{2192} Effective: ${t.effective_hours.toFixed(1)}hrs`);
+  if (t.ai_assist_mins > 0) lines.push(`\u{2192} AI assist: ${(t.ai_assist_mins / 60).toFixed(1)}hrs`);
+
+  // vs Yesterday
+  const { rows: yesterdayRows } = await queryTurso(
+    env.TURSO_URL, env.tursoauthtoken,
+    'SELECT * FROM aw_daily_summary WHERE date = ?', [yesterday]
+  );
+  if (yesterdayRows.length > 0) {
+    const y = yesterdayRows[0];
+    const yRatio = Math.round(y.digital_focus_ratio * 100);
+    const tRatio = Math.round(t.digital_focus_ratio * 100);
+    const ptDiff = tRatio - yRatio;
+    const trend = ptDiff >= 0 ? '\u{1F4C8}' : '\u{1F4C9}';
+    lines.push(`vs Yesterday: focus ${tRatio}% vs ${yRatio}% (${ptDiff >= 0 ? '+' : ''}${ptDiff}pt ${trend})`);
+  }
+
+  return lines.join('\n');
 }
 
 async function upsertStreak(appId, today, env) {
@@ -266,7 +320,7 @@ async function handleManualCheckin(chatId, text, env) {
   );
 
   if (apps.length === 0) {
-    await sendTelegram(chatId, `\u{274C} Unknown app "${parsed.app}". Try: labanvang, shadora, health-tracker`, env);
+    await sendTelegram(chatId, `\u{274C} Unknown app "${parsed.app}". Try: labanvang, shadora, anan`, env);
     return;
   }
 
