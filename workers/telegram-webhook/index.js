@@ -69,13 +69,47 @@ async function tryMorningFlow(chatId, text, today, env) {
 
   if (unsetApps.length === 0) return false;
 
+  // Build urgency context for an app
+  async function getUrgency(appName) {
+    const parts = [];
+    try {
+      const { rows: lastCommit } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+        'SELECT committed_at FROM commits c JOIN apps a ON c.app_id = a.id WHERE a.name = ? ORDER BY committed_at DESC LIMIT 1',
+        [appName]);
+      let daysSince = 'N/A';
+      if (lastCommit.length > 0) {
+        const diff = Math.floor((Date.now() - new Date(lastCommit[0].committed_at).getTime()) / 86400000);
+        daysSince = String(diff);
+      }
+      const { rows: openBugs } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+        'SELECT COUNT(*) as cnt FROM bug_entries WHERE app_id = (SELECT id FROM apps WHERE name = ?) AND status = ?',
+        [appName, 'open']);
+      const bugCount = openBugs[0]?.cnt || 0;
+      const { rows: blocked } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+        'SELECT COUNT(*) as cnt FROM github_issues WHERE app_id = (SELECT id FROM apps WHERE name = ?) AND label = ? AND status = ?',
+        [appName, 'blocked', 'open']);
+      const blockedCount = blocked[0]?.cnt || 0;
+      if (bugCount > 0) parts.push(bugCount + ' bugs \u{1F6A8}');
+      if (blockedCount > 0) parts.push(blockedCount + ' blocked \u{26D4}');
+      if (daysSince !== '0' && daysSince !== 'N/A') parts.push('no commits ' + daysSince + 'd \u{26A0}');
+      else if (daysSince === '0') parts.push('committed today \u{2705}');
+    } catch (_) {}
+    return parts.length > 0 ? ' \u2014 ' + parts.join(' | ') : '';
+  }
+
   // App selection reply
   const selMatch = text.match(/^(\d(?:,\d)*|all|rest)$/i);
   if (selMatch) {
     const selected = selMatch[1].toLowerCase();
     if (selected === 'all') {
-      await sendTelegram(chatId, 'Got it! Goals for today:\n\nReply:\n' +
-        unsetApps.map(a => `${a.name}: [your goal]`).join('\n'), env);
+      const lines = ['Got it! Goals for today:', ''];
+      for (const a of unsetApps) {
+        const urg = await getUrgency(a.name);
+        lines.push(`${APP_EMOJIS[a.name] || ''} *${a.name}*${urg}`);
+        lines.push(`Reply: \`${a.name}: [your goal]\``);
+        lines.push('');
+      }
+      await sendTelegram(chatId, lines.join('\n'), env);
       return true;
     }
     if (selected === 'rest') {
@@ -85,8 +119,14 @@ async function tryMorningFlow(chatId, text, today, env) {
     const nums = selected.split(',').map(Number).filter(n => APP_MAP[n]);
     const selectedApps = nums.map(n => APP_MAP[n]).filter(s => unsetApps.some(u => u.name === s));
     if (selectedApps.length === 0) return false;
-    await sendTelegram(chatId, 'Got it! Goals for today:\n\nReply:\n' +
-      selectedApps.map(a => `${a}: [your goal]`).join('\n'), env);
+    const lines = ['Got it! Goals for today:', ''];
+    for (const a of selectedApps) {
+      const urg = await getUrgency(a);
+      lines.push(`${APP_EMOJIS[a] || ''} *${a}*${urg}`);
+      lines.push(`Reply: \`${a}: [your goal]\``);
+      lines.push('');
+    }
+    await sendTelegram(chatId, lines.join('\n'), env);
     return true;
   }
 
@@ -234,6 +274,14 @@ async function tryEveningConfirm(chatId, text, today, env) {
         const insights = triangulate(awRow[0], { count: parseInt(commitCount[0]?.cnt) || 0 }, { hours_reported: parseFloat(totalHours[0]?.hrs) || 0 });
         if (insights.length > 0) results.push(insights[0].message);
       }
+    } catch (_) {}
+
+    // ── Blindspot flags (top 1) ──
+    try {
+      const { rows: flags } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+        "SELECT flag_text, severity FROM blindspot_flags WHERE date = ? ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'warning' THEN 1 WHEN 'info' THEN 2 ELSE 3 END LIMIT 1",
+        [today]);
+      if (flags.length > 0) results.push(flags[0].flag_text);
     } catch (_) {}
 
     await sendTelegram(chatId, results.join('\n'), env);

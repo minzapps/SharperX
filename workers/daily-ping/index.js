@@ -8,6 +8,7 @@
 
 import { getDayMetrics, getWeekMetrics, getRollingWeeks, calcDelta, getMonday } from '../lib/compare.js';
 import { triangulate } from '../lib/triangulation.js';
+import { runRules } from '../lib/rules.js';
 
 const SECTIONS = { '### Added': 'added', '### Fixed': 'fixed', '### Changed': 'changed', '### Next': 'next' };
 const FIX_KEYWORDS = /\b(fix|bug|hotfix|patch|bugfix)\b/i;
@@ -144,14 +145,14 @@ export default {
           queryTurso(env.TURSO_URL, env.tursoauthtoken,
             "SELECT COUNT(*) as cnt FROM commits WHERE app_id = ? AND date(committed_at) = ?", [appId, today]),
           queryTurso(env.TURSO_URL, env.tursoauthtoken,
-            "SELECT focus_hours FROM checkins WHERE app_id = ? AND date = ?", [appId, today])
+            "SELECT focus_hours, auto_hours_est FROM checkins WHERE app_id = ? AND date = ?", [appId, today])
         ]);
 
         const awToday = todayAwRows[0] ? todayAwRows[0].total_mins / 60 : 0;
         const awWeek = parseFloat(weekAwRows[0]?.mins) / 60 || 0;
         const awLastWeek = parseFloat(lastWeekAwRows[0]?.mins) / 60 || 0;
         const weekDelta = awLastWeek > 0 ? Math.round(((awWeek - awLastWeek) / awLastWeek) * 100) : 0;
-        const gitEstHours = (parseInt(commitsTodayRows[0]?.cnt) || 0) * 0.5;
+        const gitEstHours = parseFloat(manualCheckinRows[0]?.auto_hours_est) || (parseInt(commitsTodayRows[0]?.cnt) || 0) * 0.5;
         const manualHours = parseFloat(manualCheckinRows[0]?.focus_hours) || 0;
 
         return new Response(JSON.stringify({
@@ -221,20 +222,33 @@ export default {
 
       if (path === '/api/aw/context') {
         const today = new Date().toISOString().split('T')[0];
-        const { rows: summary } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+        const yesterday = new Date(Date.now() - 86400000).toISOString().split('T')[0];
+        
+        let { rows: summary } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
           'SELECT * FROM aw_daily_summary WHERE date = ?', [today]);
+        let queryDate = today;
+        
+        if (!summary[0]) {
+          const fallback = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+            'SELECT * FROM aw_daily_summary WHERE date = ?', [yesterday]);
+          if (fallback.rows[0]) {
+            summary = fallback.rows;
+            queryDate = yesterday;
+          }
+        }
+        
         const { rows: topByCategory } = await queryTurso(env.TURSO_URL, env.tursoauthtoken, `
           SELECT category, app_name, window_title, SUM(duration_mins) as mins
           FROM aw_sessions WHERE date = ?
           GROUP BY category, app_name, window_title
           ORDER BY category, mins DESC
-        `, [today]);
+        `, [queryDate]);
         const topApps = {};
         for (const r of topByCategory) {
           if (!topApps[r.category]) topApps[r.category] = [];
           if (topApps[r.category].length < 3) topApps[r.category].push({ app: r.app_name, title: r.window_title, mins: Math.round(r.mins) });
         }
-        return new Response(JSON.stringify({ summary: summary[0] || null, topApps }), {
+        return new Response(JSON.stringify({ summary: summary[0] || null, topApps, date: queryDate }), {
           status: 200, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' }
         });
       }
@@ -309,7 +323,8 @@ async function runEvening(env) {
   await parseAllChangelogs(env);
   await parseAllBugs(env);
   await syncAll(env);
-  // Check subrequest budget before reminder + email
+  await estimateAllHours(env);
+  await runAllRules(env);
   await sendEveningReminder(env);
   await sendDailyReport(env);
 }
@@ -449,18 +464,24 @@ async function syncAll(env) {
   for (const app of apps) {
     try {
       const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-      const commits = await fetchGitHubCommits(app.github_repo, since, env.GITHUB_TOKEN);
-      if (commits) {
-        for (const c of commits) {
-          const sha = c.sha;
-          const message = c.commit?.message || '';
-          const committedAt = c.commit?.committer?.date || c.commit?.author?.date || '';
-          const isFix = FIX_KEYWORDS.test(message) ? 1 : 0;
-          try {
-            await queryTurso(env.TURSO_URL, env.tursoauthtoken,
-              `INSERT INTO commits (app_id, commit_sha, message, additions, deletions, is_fix_commit, committed_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-              [app.id, sha, message, 0, 0, isFix, committedAt]);
-          } catch (e) { if (!e.message?.includes('UNIQUE')) throw e; }
+      const seen = new Set();
+      const branches = ['main', 'dev'];
+      for (const branch of branches) {
+        const commits = await fetchGitHubCommits(app.github_repo, since, env.GITHUB_TOKEN, branch);
+        if (commits) {
+          for (const c of commits) {
+            if (seen.has(c.sha)) continue;
+            seen.add(c.sha);
+            const sha = c.sha;
+            const message = c.commit?.message || '';
+            const committedAt = c.commit?.committer?.date || c.commit?.author?.date || '';
+            const isFix = FIX_KEYWORDS.test(message) ? 1 : 0;
+            try {
+              await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+                `INSERT INTO commits (app_id, commit_sha, message, additions, deletions, is_fix_commit, committed_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+                [app.id, sha, message, 0, 0, isFix, committedAt]);
+            } catch (e) { if (!e.message?.includes('UNIQUE')) throw e; }
+          }
         }
       }
       const issues = await fetchGitHubIssues(app.github_repo, env.GITHUB_TOKEN);
@@ -482,8 +503,8 @@ async function syncAll(env) {
   }
 }
 
-async function fetchGitHubCommits(repo, since, token) {
-  const url = `https://api.github.com/repos/${repo}/commits?since=${encodeURIComponent(since)}&per_page=100`;
+async function fetchGitHubCommits(repo, since, token, branch) {
+  const url = `https://api.github.com/repos/${repo}/commits?sha=${branch}&since=${encodeURIComponent(since)}&per_page=100`;
   const resp = await fetch(url, {
     headers: { 'Authorization': `Bearer ${token}`, 'Accept': 'application/vnd.github+json', 'User-Agent': 'sharperx' }
   });
@@ -515,6 +536,146 @@ async function fetchGitHubFile(repo, file, token) {
   return await resp.text();
 }
 
+// ─── GIT HOURS ESTIMATION ────────────────
+
+async function estimateAllHours(env) {
+  const { rows: apps } = await queryTurso(
+    env.TURSO_URL, env.tursoauthtoken,
+    'SELECT id, name FROM apps', []
+  );
+  const today = new Date().toISOString().split('T')[0];
+
+  for (const app of apps) {
+    try {
+      const { rows: commits } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+        "SELECT committed_at FROM commits WHERE app_id = ? AND date(committed_at) = ? ORDER BY committed_at",
+        [app.id, today]);
+      if (commits.length === 0) continue;
+
+      const estimated = estimateHoursFromCommits(commits.map(c => c.committed_at));
+      if (estimated <= 0) continue;
+
+      const { rows: existing } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+        'SELECT id FROM checkins WHERE app_id = ? AND date = ?', [app.id, today]);
+
+      if (existing.length > 0) {
+        await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+          'UPDATE checkins SET auto_hours_est = ? WHERE app_id = ? AND date = ?',
+          [estimated, app.id, today]);
+      } else {
+        await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+          'INSERT INTO checkins (app_id, date, auto_hours_est) VALUES (?, ?, ?)',
+          [app.id, today, estimated]);
+      }
+    } catch (err) {
+      console.error(`${new Date().toISOString()} estimateHours error for ${app.name}: ${err.message}`);
+    }
+  }
+}
+
+function estimateHoursFromCommits(timestamps) {
+  if (!timestamps || timestamps.length === 0) return 0;
+  const sorted = timestamps.map(t => new Date(t).getTime()).sort((a, b) => a - b);
+  const sessions = [];
+  let sessionStart = sorted[0];
+  let prev = sorted[0];
+
+  for (let i = 1; i < sorted.length; i++) {
+    const gap = sorted[i] - prev;
+    if (gap > 2 * 60 * 60 * 1000) {
+      sessions.push([sessionStart, prev]);
+      sessionStart = sorted[i];
+    }
+    prev = sorted[i];
+  }
+  sessions.push([sessionStart, prev]);
+
+  let totalHours = 0;
+  for (const [start, end] of sessions) {
+    const mins = (end - start) / 60000 + 30;
+    totalHours += Math.min(mins / 60, 4);
+  }
+  return Math.round(totalHours * 10) / 10;
+}
+
+// ─── RULES ENGINE ────────────────────────
+
+async function runAllRules(env) {
+  const { rows: apps } = await queryTurso(
+    env.TURSO_URL, env.tursoauthtoken,
+    'SELECT id, name FROM apps', []
+  );
+  const today = new Date().toISOString().split('T')[0];
+
+  for (const app of apps) {
+    try {
+      const { rows: checkin } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+        "SELECT c.focus_hours, c.auto_hours_est, c.user_talks FROM checkins c WHERE c.app_id = ? AND c.date = ?",
+        [app.id, today]);
+      const { rows: commitCount } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+        "SELECT COUNT(*) as cnt FROM commits WHERE app_id = ? AND date(committed_at) = ?",
+        [app.id, today]);
+      const { rows: bugCount } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+        "SELECT COUNT(*) as cnt FROM bug_entries WHERE app_id = ? AND status = 'open'",
+        [app.id]);
+      const { rows:changelogCount} = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+        "SELECT COUNT(*) as cnt FROM changelog_entries WHERE app_id = ? AND date = ?",
+        [app.id, today]);
+      const { rows: lastCommit } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+        "SELECT date(MAX(committed_at)) as last_date FROM commits WHERE app_id = ?",
+        [app.id]);
+
+      const d = checkin[0] || {};
+      const hours = parseFloat(d.focus_hours) || parseFloat(d.auto_hours_est) || 0;
+      const commits = parseInt(commitCount[0]?.cnt) || 0;
+      const lastDate = lastCommit[0]?.last_date;
+      const daysSince = lastDate ? Math.floor((Date.now() - new Date(lastDate).getTime()) / 86400000) : 99;
+
+      // Count user talks this week
+      const weekStart = new Date();
+      weekStart.setDate(weekStart.getDate() - weekStart.getDay() + 1);
+      const { rows: weekTalks } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+        "SELECT COALESCE(SUM(user_talks), 0) as total FROM checkins WHERE app_id = ? AND date >= ?",
+        [app.id, weekStart.toISOString().split('T')[0]]);
+      // Count days active this week
+      const { rows: weekDays } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+        "SELECT COUNT(*) as cnt FROM checkins WHERE app_id = ? AND date >= ? AND focus_hours > 0",
+        [app.id, weekStart.toISOString().split('T')[0]]);
+
+      const data = {
+        hours,
+        commits,
+        bugs_found: parseInt(bugCount[0]?.cnt) || 0,
+        changelog_updates: parseInt(changelogCount[0]?.cnt) || 0,
+        days_since_last_commit: daysSince,
+        user_talks_week: parseInt(weekTalks[0]?.total) || 0,
+        days_in_week: parseInt(weekDays[0]?.cnt) || 0,
+        hours_actual: hours,
+        hours_planned: 0,
+        quality_self: 0,
+        same_debt_note_weeks: 0,
+        cost_trend_rising_weeks: 0,
+      };
+
+      const flags = runRules(data);
+      if (flags.length === 0) continue;
+
+      // Remove old flags for today, store new ones
+      await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+        'DELETE FROM blindspot_flags WHERE app_id = ? AND date = ?', [app.id, today]);
+      const placeholders = flags.map(() => '(?, ?, ?, ?, ?)').join(', ');
+      const params = [];
+      for (const f of flags) {
+        params.push(app.id, today, f.name, f.flag, f.severity);
+      }
+      await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+        `INSERT INTO blindspot_flags (app_id, date, flag_name, flag_text, severity) VALUES ${placeholders}`, params);
+    } catch (err) {
+      console.error(`${new Date().toISOString()} runAllRules error for ${app.name}: ${err.message}`);
+    }
+  }
+}
+
 // ─── EVENING REMINDER ─────────────────────
 
 async function sendEveningReminder(env) {
@@ -537,6 +698,33 @@ async function sendEveningReminder(env) {
     const commits = parseInt(d.commits) || 0;
     const achieved = goal[0]?.achieved ? '\u2705' : goal[0]?.goal ? '\u23F3' : '';
     lines.push(`${app.display_name}: ${hours}h | ${commits} commits ${achieved}`);
+  }
+
+  // AW Yesterday Summary
+  const yesterday = new Date(Date.now() - 86400000).toISOString().split('T')[0];
+  try {
+    const { rows: awRow } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+      'SELECT * FROM aw_daily_summary WHERE date = ?', [yesterday]);
+    if (awRow.length > 0) {
+      const a = awRow[0];
+      const focusPct = Math.round(a.digital_focus_ratio * 100);
+      lines.push('');
+      lines.push(`\u{1F4CA} AW yesterday: ${(a.project_mins / 60).toFixed(1)}hr project | ${focusPct}% focus | ${a.effective_hours.toFixed(1)}hr effective`);
+      if (a.ai_assist_mins > 0) lines.push(`\u{2192} AI assist: ${(a.ai_assist_mins / 60).toFixed(1)}hr`);
+
+      // vs day before
+      const dayBefore = new Date(Date.now() - 2 * 86400000).toISOString().split('T')[0];
+      const { rows: prevRow } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+        'SELECT * FROM aw_daily_summary WHERE date = ?', [dayBefore]);
+      if (prevRow.length > 0) {
+        const p = prevRow[0];
+        const pFocus = Math.round(p.digital_focus_ratio * 100);
+        const diff = focusPct - pFocus;
+        lines.push(`\u{2192} Focus vs prev day: ${diff >= 0 ? '+' : ''}${diff}pt ${diff >= 0 ? '\u{1F4C8}' : '\u{1F4C9}'}`);
+      }
+    }
+  } catch (err) {
+    console.error(`${new Date().toISOString()} reminder AW error: ${err.message}`);
   }
 
   lines.push('');
@@ -615,26 +803,42 @@ async function sendDailyReport(env) {
 
   subject += appSummaries.join(' + ') || 'No activity';
 
-  // ── Triangulation insights ──
+  // ── AW Yesterday Summary + Triangulation ──
+  const yesterday = new Date(Date.now() - 86400000).toISOString().split('T')[0];
+  bodyParts.push('<h2>ActivityWatch (Yesterday)</h2>');
   try {
     const { rows: awRow } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
-      'SELECT * FROM aw_daily_summary WHERE date = ?', [today]);
+      'SELECT * FROM aw_daily_summary WHERE date = ?', [yesterday]);
     if (awRow.length > 0) {
+      const a = awRow[0];
+      bodyParts.push('<table border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse">');
+      bodyParts.push(`<tr><td>Focus</td><td>${Math.round(a.digital_focus_ratio * 100)}%</td></tr>`);
+      bodyParts.push(`<tr><td>Project Hours</td><td>${(a.project_mins / 60).toFixed(1)}h</td></tr>`);
+      bodyParts.push(`<tr><td>Effective Hours</td><td>${a.effective_hours.toFixed(1)}h</td></tr>`);
+      if (a.ai_assist_mins > 0) bodyParts.push(`<tr><td>AI Assist</td><td>${(a.ai_assist_mins / 60).toFixed(1)}h</td></tr>`);
+      if (a.distraction_mins > 0) bodyParts.push(`<tr><td>Distraction</td><td>${(a.distraction_mins / 60).toFixed(1)}h</td></tr>`);
+      bodyParts.push('</table>');
+
       const { rows: commitCount } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
-        "SELECT COUNT(*) as cnt FROM commits WHERE date(committed_at) = ?", [today]);
+        "SELECT COUNT(*) as cnt FROM commits WHERE date(committed_at) = ?", [yesterday]);
       const { rows: totalHours } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
-        "SELECT COALESCE(SUM(focus_hours), 0) as hrs FROM checkins WHERE date = ?", [today]);
-      const insights = triangulate(awRow[0], { count: parseInt(commitCount[0]?.cnt) || 0 }, { hours_reported: parseFloat(totalHours[0]?.hrs) || 0 });
+        "SELECT COALESCE(SUM(focus_hours), 0) as hrs FROM checkins WHERE date = ?", [yesterday]);
+      const insights = triangulate(a, { count: parseInt(commitCount[0]?.cnt) || 0 }, { hours_reported: parseFloat(totalHours[0]?.hrs) || 0 });
       if (insights.length > 0) {
-        bodyParts.push('<h2>Insights</h2>');
-        bodyParts.push('<ul>');
+        bodyParts.push('<h3>Insights</h3><ul>');
         for (const ins of insights) {
           bodyParts.push(`<li>${ins.message}</li>`);
         }
-        bodyParts.push('</ul><hr>');
+        bodyParts.push('</ul>');
       }
+    } else {
+      bodyParts.push('<p>AW data syncs at 9AM. Check back later.</p>');
     }
-  } catch (_) {}
+  } catch (err) {
+    console.error(`${new Date().toISOString()} email AW error: ${err.message}`);
+    bodyParts.push('<p>AW data unavailable.</p>');
+  }
+  bodyParts.push('<hr>');
 
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font-family:sans-serif;max-width:600px;margin:0 auto;padding:20px;color:#333}h1{color:#6C63FF}table{width:100%}td{padding:8px 12px}tr:nth-child(even){background:#f5f5f5}</style></head><body>${bodyParts.join('\n')}</body></html>`;
 

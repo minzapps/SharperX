@@ -9,7 +9,7 @@
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const APP_EMOJIS = { labanvang: '\u{1F7E1}', shadora: '\u{1F311}', anan: '\u{1F3E5}' };
 const APP_DISPLAY = { labanvang: 'Labanvang', shadora: 'Shadora', anan: 'Anan' };
-import { getWeekMetrics, calcDelta } from '../lib/compare.js';
+import { getWeekMetrics, calcDelta, calcEfficiencyScore } from '../lib/compare.js';
 
 export default {
   async scheduled(event, env) {
@@ -127,6 +127,7 @@ async function getWeekData(app, fromDate, toDate, env) {
        COALESCE(SUM(c.focus_hours), 0) as total_hours,
        COALESCE(SUM(c.bugs_found), 0) as bugs_found,
        COALESCE(SUM(c.bugs_fixed), 0) as bugs_fixed,
+       COUNT(DISTINCT CASE WHEN c.focus_hours > 0 THEN c.date END) as days_active,
        COUNT(CASE WHEN c.goal_achieved = 1 THEN 1 END) as goals_achieved,
        COUNT(CASE WHEN c.goal_achieved IS NOT NULL THEN 1 END) as goals_set,
        (SELECT COUNT(*) FROM commits WHERE app_id = c.app_id AND date(committed_at) >= ? AND date(committed_at) <= ?) as total_commits
@@ -135,15 +136,17 @@ async function getWeekData(app, fromDate, toDate, env) {
     [fromDate, toDate.toISOString().split('T')[0], app.id, fromDate, toDate.toISOString().split('T')[0]]
   );
 
-  const d = rows[0] || { total_hours: 0, bugs_found: 0, bugs_fixed: 0, goals_achieved: 0, goals_set: 0, total_commits: 0 };
+  const d = rows[0] || { total_hours: 0, bugs_found: 0, bugs_fixed: 0, days_active: 0, goals_achieved: 0, goals_set: 0, total_commits: 0 };
+  const goal_rate = d.goals_set > 0 ? Math.round((parseInt(d.goals_achieved) / parseInt(d.goals_set)) * 100) : 0;
 
   return {
     total_hours: Math.round(parseFloat(d.total_hours) * 10) / 10,
     total_commits: parseInt(d.total_commits) || 0,
     bugs_found: parseInt(d.bugs_found) || 0,
     bugs_fixed: parseInt(d.bugs_fixed) || 0,
-    goal_rate: d.goals_set > 0 ? Math.round((parseInt(d.goals_achieved) / parseInt(d.goals_set)) * 100) : 0,
-    efficiency_score: 0
+    goal_rate,
+    days_active: parseInt(d.days_active) || 0,
+    efficiency_score: calcEfficiencyScore({ total_hours: parseFloat(d.total_hours) || 0, total_commits: parseInt(d.total_commits) || 0, bugs_found: parseInt(d.bugs_found) || 0, bugs_fixed: parseInt(d.bugs_fixed) || 0, days_active: parseInt(d.days_active) || 0, goal_achievement_rate: goal_rate })
   };
 }
 

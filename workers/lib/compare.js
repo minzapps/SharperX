@@ -176,7 +176,7 @@ export async function getRollingWeeks(url, token, appId, weeksCount = 4) {
   return occupied.length > 0 ? occupied : weeks.slice(-1);
 }
 
-function calcEfficiencyScore(data) {
+export function calcEfficiencyScore(data) {
   if (!data || (data.total_hours === 0 && data.total_commits === 0 && data.bugs_found === 0)) return 0;
   const commitRate = Math.min(30, ((data.total_commits || 0) / Math.max(data.total_hours || 0.5, 0.5)) * 15);
   const bugFixRate = data.bugs_found > 0 ? Math.min(25, ((data.bugs_fixed || 0) / data.bugs_found) * 25) : 25;

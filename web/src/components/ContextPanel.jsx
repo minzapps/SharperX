@@ -27,7 +27,7 @@ function categoryOrder(cat) {
   return idx >= 0 ? idx : 99;
 }
 
-export default function ContextPanel({ summary, topApps }) {
+export default function ContextPanel({ summary, topApps, date }) {
   const [tooltipCat, setTooltipCat] = useState(null);
 
   if (!summary) {
@@ -39,6 +39,9 @@ export default function ContextPanel({ summary, topApps }) {
     );
   }
 
+  const today = new Date().toISOString().split('T')[0];
+  const dateLabel = date === today ? 'Today' : date === new Date(Date.now() - 86400000).toISOString().split('T')[0] ? 'Yesterday' : date;
+
   const totalMins = summary.total_mins || 0;
   const categories = Object.keys(CATEGORY_META)
     .filter(c => (summary[c + '_mins'] || 0) > 0)
@@ -46,7 +49,7 @@ export default function ContextPanel({ summary, topApps }) {
 
   return (
     <section className="context-panel">
-      <h2>Today's Time Context</h2>
+      <h2>{dateLabel}'s Time Context</h2>
 
       <div className="context-bar">
         {categories.map(cat => {

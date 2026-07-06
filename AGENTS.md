@@ -1,3 +1,9 @@
+
+## 1. GLOBAL HEADLESS INITIALIZATION (EXECUTE IMMEDIATELY)
+- **Load Global Architecture:** Include and execute all master rules from `~/AI_Apps/ai-standards/agents.md` before processing local logic.
+- **Load Local Stack Contracts:** Read `~/AI_Apps/ai-standards/stacks/nextjs.md` and `~/AI_Apps/ai-standards/stacks/supabase.md`.
+- **Load Workspace Context:** Read `./docs/prd.md` and the last 5 entries of `./docs/changelog.md`.
+
 # SharperX — Project Rules & Session State
 > OpenCode AGENTS.md — commit this file to Git
 
@@ -137,3 +143,9 @@ SharperX/
  4. Deploy via: wrangler deploy
  
  Tokens stay in files, never typed."
+
+ ## LOCAL FILE MAP REGISTER
+- `./docs/prd.md` — Product Specs & Core Logic[cite: 2, 3].
+- `./docs/changelog.md` — Project Changelog[cite: 2, 3].
+- `./docs/bugs.md` — Local Bug Tracker (Update immediately on task `[FAIL]`).
+- `./docs/roadmap.md` — Milestone timelines and execution priority.
