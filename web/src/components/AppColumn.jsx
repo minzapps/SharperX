@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import AppTimeBreakdown from './AppTimeBreakdown';
 
 function delta(v, prev) {
@@ -10,7 +11,8 @@ function delta(v, prev) {
 
 function num(v) { return isNaN(v) ? 0 : v; }
 
-export default function AppColumn({ app, checkins, prevCheckins, curCommits, prevCommits, curFeatures, prevFeatures, goals, streaks, flags, curLabel, prevLabel, isDaily, awData }) {
+export default function AppColumn({ app, checkins, prevCheckins, curCommits, prevCommits, curFeatures, prevFeatures, goals, streaks, flags, curLabel, prevLabel, isDaily, awData, changelog }) {
+  const [showEstimates, setShowEstimates] = useState(false);
   const hours = num(checkins.reduce((s, c) => s + num(parseFloat(c.focus_hours)), 0));
   const prevHours = num(prevCheckins.reduce((s, c) => s + num(parseFloat(c.focus_hours)), 0));
   const bugsFound = num(checkins.reduce((s, c) => s + num(parseInt(c.bugs_found)), 0));
@@ -22,6 +24,9 @@ export default function AppColumn({ app, checkins, prevCheckins, curCommits, pre
   const appStreak = streaks.find(s => s.app_name === app.name);
   const currentStreak = appStreak?.current_streak || 0;
   const recent = checkins.slice(0, 5);
+
+  const appChangelog = (changelog || []).filter(c => c.app_name === app.name);
+  const chVisible = appChangelog.slice(0, 5);
 
   return (
     <div className="app-column">
@@ -42,7 +47,7 @@ export default function AppColumn({ app, checkins, prevCheckins, curCommits, pre
           <div className="metric-label">commits <span className="delta">{delta(curCommits, prevCommits)}</span></div>
         </div>
         <div className="metric">
-          <div className="metric-value">{bugsFound}/{bugsFixed}</div>
+          <div className="metric-value">{bugsFound} / {bugsFixed}</div>
           <div className="metric-label">bugs <span className="delta">{delta(bugsTotal, prevBugsTotal)}</span></div>
         </div>
         {curFeatures > 0 && (
@@ -77,7 +82,22 @@ export default function AppColumn({ app, checkins, prevCheckins, curCommits, pre
         ))
       )}
 
-      <AppTimeBreakdown data={awData} appColor={app.color} />
+      {appChangelog.length > 0 && (
+        <div className="project-changelog-inline">
+          <div className="changelog-section-label">Changelog</div>
+          {chVisible.map((c, i) => (
+            <div key={c.id || i} className="project-changelog-item">
+              <span className={`project-changelog-type type-${c.type}`}>{c.type}</span>
+              <span className="project-changelog-desc">{c.description}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <button className="estimates-toggle" onClick={() => setShowEstimates(e => !e)}>
+        {showEstimates ? 'Hide estimates' : 'Show estimates'}
+      </button>
+      {showEstimates && <AppTimeBreakdown data={awData} appColor={app.color} />}
     </div>
   );
 }

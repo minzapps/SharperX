@@ -78,23 +78,6 @@ export default function OverviewPage() {
         </div>
       </header>
 
-      <div className="top-grid">
-        <ContextPanel summary={data.awContext} topApps={data.awTopApps} date={data.awContextDate} />
-        <AwWeeklyChart data={data.awWeeklyData} lastWeekData={data.awLastWeekData} />
-        {sortedApps.some(a => data.rollingTrends[a.name]?.weeks) && (
-          <section className="trends-section">
-            <h2>Trends</h2>
-            <div className="trends-grid">
-              {sortedApps.map(app => {
-                const trend = data.rollingTrends[app.name]?.weeks;
-                if (!trend) return null;
-                return <RollingTrendChart key={app.name} data={trend} appColor={app.color} />;
-              })}
-            </div>
-          </section>
-        )}
-      </div>
-
       <div className="columns">
         {sortedApps.map(app => {
           const appCheckins = data.checkins.filter(c => c.app_name === app.name);
@@ -115,9 +98,27 @@ export default function OverviewPage() {
               prevLabel={activeTab.prevLabel}
               isDaily={isDaily}
               awData={data.awProjectData[app.name]}
+              changelog={data.changelog}
             />
           );
         })}
+      </div>
+
+      <div className="top-grid">
+        <ContextPanel summary={data.awContext} topApps={data.awTopApps} date={data.awContextDate} />
+        <AwWeeklyChart data={data.awWeeklyData} lastWeekData={data.awLastWeekData} />
+        {sortedApps.some(a => data.rollingTrends[a.name]?.weeks) && (
+          <section className="trends-section">
+            <h2>Trends</h2>
+            <div className="trends-grid">
+              {sortedApps.map(app => {
+                const trend = data.rollingTrends[app.name]?.weeks;
+                if (!trend) return null;
+                return <RollingTrendChart key={app.name} data={trend} appColor={app.color} />;
+              })}
+            </div>
+          </section>
+        )}
       </div>
 
       <section className="comparison-section">
@@ -147,18 +148,6 @@ export default function OverviewPage() {
         </div>
         <button className="compare-toggle" onClick={() => setCompareExpanded(e => !e)}>
           {compareExpanded ? 'Show less' : 'Show all'}
-        </button>
-      </section>
-
-      <section className="comparison-section">
-        <h2>Feature Changelog</h2>
-        <div className="comparison-grid">
-          {sortedApps.map(app => (
-            <ProjectChangelog key={app.name} app={app} changelog={data.changelog} showAll={changelogExpanded} />
-          ))}
-        </div>
-        <button className="compare-toggle" onClick={() => setChangelogExpanded(e => !e)}>
-          {changelogExpanded ? 'Show less' : 'Show all'}
         </button>
       </section>
 
