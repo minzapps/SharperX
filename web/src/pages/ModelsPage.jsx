@@ -43,10 +43,8 @@ export default function ModelsPage() {
   if (loading) return <div className="app"><div className="loading">Loading models...</div></div>;
   if (error) return <div className="app"><div className="error">Error: {error}</div></div>;
 
-  // Source summary — static list so tabs show even without data
   const sources = Object.keys(SOURCE_LABELS);
 
-  // Filter by source
   const filtered = sourceFilter === 'all' ? models : models.filter(m => m.source === sourceFilter);
   const hasData = filtered.length > 0;
 
@@ -55,69 +53,22 @@ export default function ModelsPage() {
   const totalInput = filtered.reduce((s, m) => s + (m.input || 0), 0);
   const totalOutput = filtered.reduce((s, m) => s + (m.output || 0), 0);
 
-  // Cost per model (aggregated across sources)
   const costByModel = filtered
     .map(m => ({ model: shortName(m.model), cost: parseFloat(m.cost || 0), total: parseInt(m.total || 0), source: m.source }))
     .filter(m => m.total > 0)
     .sort((a, b) => b.cost - a.cost);
 
-  // Token usage per model
   const tokenByModel = filtered
     .map(m => ({ model: shortName(m.model), tokens: parseInt(m.total || 0), input: parseInt(m.input || 0), output: parseInt(m.output || 0), cache: parseInt(m.cache_read || 0), source: m.source }))
     .filter(m => m.tokens > 0)
     .sort((a, b) => b.tokens - a.tokens);
 
-  // Daily cost trend
   const costTrend = daily.map(d => ({ date: d.date.slice(5), cost: parseFloat(d.total_cost || 0) })).filter(d => d.cost > 0);
 
-  // Source summary — static list so tabs show even without data
-  const sources = Object.keys(SOURCE_LABELS);
-
-  return (
-    <>
-      <header className="header">
-        <h1>AI Models</h1>
-        <p style={{ color: '#888', fontSize: 13 }}>
-          Usage across all AI tools{latestDate ? ` — last updated ${latestDate}` : ''}
-        </p>
-      </header>
-
-      {/* Source tabs */}
-      <div className="tabs" style={{ marginBottom: 16 }}>
-        <button className={`tab ${sourceFilter === 'all' ? 'active' : ''}`} onClick={() => setSourceFilter('all')}>All</button>
-        {sources.map(s => (
-          <button key={s} className={`tab ${sourceFilter === s ? 'active' : ''}`} onClick={() => setSourceFilter(s)} style={{ borderColor: SOURCE_COLORS[s] }}>
-            {SOURCE_LABELS[s] || s}
-          </button>
-        ))}
-      </div>
-
-      <div className="aw-weekly-metrics">
-        <div className="aw-weekly-metric">
-          <span className="aw-weekly-label">Total Cost</span>
-          <span className="aw-weekly-value">{fmtCost(totalCost)}</span>
-        </div>
-        <div className="aw-weekly-metric">
-          <span className="aw-weekly-label">Total Tokens</span>
-          <span className="aw-weekly-value">{fmt(totalTokens)}</span>
-        </div>
-        <div className="aw-weekly-metric">
-          <span className="aw-weekly-label">Input</span>
-          <span className="aw-weekly-value">{fmt(totalInput)}</span>
-        </div>
-        <div className="aw-weekly-metric">
-          <span className="aw-weekly-label">Output</span>
-          <span className="aw-weekly-value">{fmt(totalOutput)}</span>
-        </div>
-      </div>
-
-  {!hasData && (
-    <div style={{ textAlign: 'center', padding: 40, color: '#666', fontSize: 14 }}>
-      No data for this source yet
-    </div>
-  )}
-
-  {hasData && (<section className="chart-section">
+  function renderCharts() {
+    if (!hasData) return null;
+    return (<>
+      <section className="chart-section">
         <h2>Cost by Model</h2>
         <div className="chart-container">
           <ResponsiveContainer width="100%" height={300}>
@@ -141,9 +92,8 @@ export default function ModelsPage() {
             </PieChart>
           </ResponsiveContainer>
         </div>
-      </section>)
-
-  {hasData && (<section className="chart-section">
+      </section>
+      <section className="chart-section">
         <h2>Cost Breakdown</h2>
         <div className="chart-container">
           <ResponsiveContainer width="100%" height={Math.max(180, costByModel.length * 36)}>
@@ -156,8 +106,7 @@ export default function ModelsPage() {
           </ResponsiveContainer>
         </div>
       </section>
-
-  {hasData && (<section className="chart-section">
+      <section className="chart-section">
         <h2>Token Usage by Model</h2>
         <div className="chart-container">
           <ResponsiveContainer width="100%" height={Math.max(180, tokenByModel.length * 36)}>
@@ -171,9 +120,8 @@ export default function ModelsPage() {
             </BarChart>
           </ResponsiveContainer>
         </div>
-      </section>)
-
-  {hasData && costTrend.length > 1 && (
+      </section>
+      {costTrend.length > 1 && (
         <section className="chart-section">
           <h2>Daily Cost Trend</h2>
           <div className="chart-container">
@@ -188,8 +136,7 @@ export default function ModelsPage() {
           </div>
         </section>
       )}
-
-  {hasData && (<section className="chart-section">
+      <section className="chart-section">
         <h2>All Models — Cumulative</h2>
         <div style={{ background: '#1a1a1a', borderRadius: 12, padding: 16, overflowX: 'auto' }}>
           <table className="checkin-table" style={{ width: '100%' }}>
@@ -232,7 +179,52 @@ export default function ModelsPage() {
             </tfoot>
           </table>
         </div>
-      </section>)
+      </section>
+    </>);
+  }
+
+  return (
+    <>
+      <header className="header">
+        <h1>AI Models</h1>
+        <p style={{ color: '#888', fontSize: 13 }}>
+          Usage across all AI tools{latestDate ? ` — last updated ${latestDate}` : ''}
+        </p>
+      </header>
+
+      <div className="tabs" style={{ marginBottom: 16 }}>
+        <button className={`tab ${sourceFilter === 'all' ? 'active' : ''}`} onClick={() => setSourceFilter('all')}>All</button>
+        {sources.map(s => (
+          <button key={s} className={`tab ${sourceFilter === s ? 'active' : ''}`} onClick={() => setSourceFilter(s)} style={{ borderColor: SOURCE_COLORS[s] }}>
+            {SOURCE_LABELS[s] || s}
+          </button>
+        ))}
+      </div>
+
+      <div className="aw-weekly-metrics">
+        <div className="aw-weekly-metric">
+          <span className="aw-weekly-label">Total Cost</span>
+          <span className="aw-weekly-value">{fmtCost(totalCost)}</span>
+        </div>
+        <div className="aw-weekly-metric">
+          <span className="aw-weekly-label">Total Tokens</span>
+          <span className="aw-weekly-value">{fmt(totalTokens)}</span>
+        </div>
+        <div className="aw-weekly-metric">
+          <span className="aw-weekly-label">Input</span>
+          <span className="aw-weekly-value">{fmt(totalInput)}</span>
+        </div>
+        <div className="aw-weekly-metric">
+          <span className="aw-weekly-label">Output</span>
+          <span className="aw-weekly-value">{fmt(totalOutput)}</span>
+        </div>
+      </div>
+
+      {hasData ? renderCharts() : (
+        <div style={{ textAlign: 'center', padding: 40, color: '#666', fontSize: 14 }}>
+          No data for this source yet
+        </div>
+      )}
     </>
   );
 }
