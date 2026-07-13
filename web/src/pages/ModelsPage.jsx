@@ -3,7 +3,7 @@ import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer, BarChart, Bar, XAxis
 
 const COLORS = ['#6C63FF', '#FF6B6B', '#4ECDC4', '#FFD93D', '#FF8C42', '#95E1D3', '#F38181', '#AA96DA', '#FCBAD3', '#A8D8EA'];
 const SOURCE_COLORS = { opencode: '#6C63FF', 'claude-code': '#FF8C42', 'claude-desktop': '#888', 'vs-code': '#007ACC', codex: '#FF6B6B', antigravity: '#00BFFF' };
-const SOURCE_LABELS = { opencode: 'OpenCode', 'claude-code': 'Claude Code', 'claude-desktop': 'Claude Desktop', 'vs-code': 'VS Code', codex: 'Codex', antigravity: 'Antigravity' };
+const SOURCE_LABELS = { opencode: 'OpenCode', 'claude-code': 'Claude Code', 'claude-desktop': 'Claude Code', 'vs-code': 'VS Code', codex: 'Codex', antigravity: 'Antigravity' };
 const BASE = 'https://sharperx-oc-stats.minza.workers.dev';
 
 function fmt(n) { return (n / 1000000).toFixed(1) + 'M'; }
