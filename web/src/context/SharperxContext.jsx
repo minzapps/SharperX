@@ -50,6 +50,7 @@ async function loadAll() {
   return {
     checkins: d.checkins || [], commits: d.commits || [], changelog: d.changelog || [],
     bugs: d.bugs || [], goals: d.goals || [], streaks: d.streaks || [], flags: d.flags || [],
+    featuresShipped: d.featuresShipped || {},
     compareToday: todayData, compareWeek: weekData, rollingTrends: rollingData,
     features, awContext, awTopApps, awContextDate, awProjectData: awProject, awWeeklyData, awLastWeekData,
   };

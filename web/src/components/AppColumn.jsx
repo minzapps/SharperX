@@ -9,15 +9,16 @@ function delta(v, prev) {
 }
 
 function num(v) { return isNaN(v) ? 0 : v; }
-function pct(a, b) { return a > 0 ? Math.round((num(b) / num(a)) * 100) : null; }
 
-export default function AppColumn({ app, checkins, prevCheckins, curCommits, prevCommits, bugs, goals, streaks, flags, curLabel, prevLabel, isDaily, awData }) {
+export default function AppColumn({ app, checkins, prevCheckins, curCommits, prevCommits, curFeatures, prevFeatures, goals, streaks, flags, curLabel, prevLabel, isDaily, awData }) {
   const hours = num(checkins.reduce((s, c) => s + num(parseFloat(c.focus_hours)), 0));
   const prevHours = num(prevCheckins.reduce((s, c) => s + num(parseFloat(c.focus_hours)), 0));
   const bugsFound = num(checkins.reduce((s, c) => s + num(parseInt(c.bugs_found)), 0));
   const prevBugsFound = num(prevCheckins.reduce((s, c) => s + num(parseInt(c.bugs_found)), 0));
   const bugsFixed = num(checkins.reduce((s, c) => s + num(parseInt(c.bugs_fixed)), 0));
   const prevBugsFixed = num(prevCheckins.reduce((s, c) => s + num(parseInt(c.bugs_fixed)), 0));
+  const bugsTotal = bugsFound + bugsFixed;
+  const prevBugsTotal = prevBugsFound + prevBugsFixed;
   const appStreak = streaks.find(s => s.app_name === app.name);
   const currentStreak = appStreak?.current_streak || 0;
   const recent = checkins.slice(0, 5);
@@ -41,13 +42,15 @@ export default function AppColumn({ app, checkins, prevCheckins, curCommits, pre
           <div className="metric-label">commits <span className="delta">{delta(curCommits, prevCommits)}</span></div>
         </div>
         <div className="metric">
-          <div className="metric-value">{bugsFound}</div>
-          <div className="metric-label">bugs found <span className="delta">{delta(bugsFound, prevBugsFound)}</span></div>
+          <div className="metric-value">{bugsFound}/{bugsFixed}</div>
+          <div className="metric-label">bugs <span className="delta">{delta(bugsTotal, prevBugsTotal)}</span></div>
         </div>
-        <div className="metric">
-          <div className="metric-value">{bugsFixed}</div>
-          <div className="metric-label">bugs fixed <span className="delta">{delta(bugsFixed, prevBugsFixed)}</span></div>
-        </div>
+        {curFeatures > 0 && (
+          <div className="metric">
+            <div className="metric-value">{curFeatures}</div>
+            <div className="metric-label">features <span className="delta">{delta(curFeatures, prevFeatures)}</span></div>
+          </div>
+        )}
       </div>
 
       <div className="progress-bar-bg">

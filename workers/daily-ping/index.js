@@ -694,10 +694,14 @@ async function sendEveningReminder(env) {
     const { rows: goal } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
       'SELECT goal, achieved FROM daily_goals WHERE app_id = ? AND date = ?',
       [app.id, today]);
+    const { rows: clCount } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+      "SELECT COUNT(*) as cnt FROM changelog_entries WHERE app_id = ? AND date = ?",
+      [app.id, today]);
     const hours = parseFloat(d.focus_hours) || 0;
     const commits = parseInt(d.commits) || 0;
+    const clTotal = parseInt(clCount[0]?.cnt) || 0;
     const achieved = goal[0]?.achieved ? '\u2705' : goal[0]?.goal ? '\u23F3' : '';
-    lines.push(`${app.display_name}: ${hours}h | ${commits} commits ${achieved}`);
+    lines.push(`${app.display_name}: ${hours}h | ${commits} commits | ${clTotal} changelog ${achieved}`);
   }
 
   // AW Yesterday Summary
@@ -770,7 +774,7 @@ async function sendDailyReport(env) {
       'SELECT goal, achieved FROM daily_goals WHERE app_id = ? AND date = ?', [app.id, today]);
 
     const { rows: changelog } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
-      'SELECT description FROM changelog_entries WHERE app_id = ? AND date = ?', [app.id, today]);
+      'SELECT description, type FROM changelog_entries WHERE app_id = ? AND date = ?', [app.id, today]);
 
     const dayOfWeek = new Date().getDay();
     const monday = new Date(Date.now() - (dayOfWeek === 0 ? 6 : dayOfWeek - 1) * 86400000).toISOString().split('T')[0];
@@ -791,10 +795,10 @@ async function sendDailyReport(env) {
     }
     bodyParts.push(`<tr><td><strong>Hours</strong></td><td>${d.focus_hours}${d.hours_corrected ? ` (corr ${d.hours_corrected})` : ''}</td><td></td></tr>`);
     bodyParts.push(`<tr><td><strong>Commits</strong></td><td>${d.commits}</td><td></td></tr>`);
-    bodyParts.push(`<tr><td><strong>Bugs Found</strong></td><td>${d.bugs_found}</td><td></td></tr>`);
-    bodyParts.push(`<tr><td><strong>Bugs Fixed</strong></td><td>${d.bugs_fixed}</td><td></td></tr>`);
+    bodyParts.push(`<tr><td><strong>Bugs</strong></td><td>${d.bugs_found}/${d.bugs_fixed}</td><td></td></tr>`);
+    bodyParts.push(`<tr><td><strong>Changelog</strong></td><td>${changelog.length} items</td><td></td></tr>`);
     if (changelog.length > 0) {
-      bodyParts.push(`<tr><td><strong>Changelog</strong></td><td colspan="2"><ul>${changelog.map(c => `<li>${c.description}</li>`).join('')}</ul></td></tr>`);
+      bodyParts.push(`<tr><td><strong>Changelog</strong></td><td colspan="2"><ul>${changelog.map(c => `<li>[${c.type}] ${c.description}</li>`).join('')}</ul></td></tr>`);
     }
     bodyParts.push('</table>');
     bodyParts.push(`<p>Week: <strong>${Math.round(parseFloat(weekTotal[0]?.total_hours || 0) * 10) / 10}h</strong> / ${target[0]?.weekly_hour_target || 0}h target</p>`);

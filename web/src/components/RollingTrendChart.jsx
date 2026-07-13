@@ -5,8 +5,8 @@ const METRICS = [
   { key: 'efficiency_score', label: 'Efficiency' },
   { key: 'total_hours', label: 'Hours' },
   { key: 'total_commits', label: 'Commits' },
-  { key: 'bugs_found', label: 'Bugs Found' },
-  { key: 'bugs_fixed', label: 'Bugs Fixed' },
+  { key: 'bugs', label: 'Bugs' },
+  { key: 'features_shipped', label: 'Features' },
   { key: 'days_active', label: 'Active Days' },
 ];
 

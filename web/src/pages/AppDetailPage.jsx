@@ -36,7 +36,7 @@ export default function AppDetailPage() {
             previous={cdWeek.last_week}
             delta={cdWeek.delta}
             label={`${app.display_name} — This Week vs Last Week`}
-            metrics={['total_hours', 'total_commits', 'features_shipped', 'bugs_found', 'bugs_fixed', 'additions', 'deletions', 'goal_achievement_rate', 'efficiency_score']}
+            metrics={['total_hours', 'total_commits', 'features_shipped', 'bugs', 'additions', 'deletions', 'goal_achievement_rate', 'efficiency_score']}
             showAll={true}
           />
         )}
@@ -47,7 +47,7 @@ export default function AppDetailPage() {
             previous={cdToday.yesterday}
             delta={cdToday.delta}
             label={`${app.display_name} — Today vs Yesterday`}
-            metrics={['hours', 'commits', 'features_shipped', 'bugs_found', 'bugs_fixed', 'additions', 'deletions']}
+            metrics={['hours', 'commits', 'features_shipped', 'bugs', 'additions', 'deletions']}
             showAll={true}
           />
         )}

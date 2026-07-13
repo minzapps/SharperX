@@ -25,6 +25,26 @@ export default function ComparisonCard({ app, current, previous, delta, label, m
         </thead>
         <tbody>
           {visible.map(m => {
+            if (m === 'bugs') {
+              const fCur = current?.bugs_found ?? 0;
+              const fPrev = previous?.bugs_found ?? 0;
+              const fxCur = current?.bugs_fixed ?? 0;
+              const fxPrev = previous?.bugs_fixed ?? 0;
+              const cur = current?.bugs ?? 0;
+              const prev = previous?.bugs ?? 0;
+              const d = delta?.['bugs_delta'];
+              const badge = deltaBadge(d);
+              return (
+                <tr key={m}>
+                  <td className="metric-name">bugs</td>
+                  <td className="col-current" style={{ color: appColor }}>{fCur}/{fxCur}</td>
+                  <td className="col-previous">{fPrev}/{fxPrev}</td>
+                  <td className="col-delta">
+                    {badge ? <span className={`delta-pill ${badge.cls}`}>{badge.icon} {badge.text}</span> : '\u2014'}
+                  </td>
+                </tr>
+              );
+            }
             const cur = current?.[m] ?? 0;
             const prev = previous?.[m] ?? 0;
             const d = delta?.[m + '_delta'];

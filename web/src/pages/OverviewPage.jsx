@@ -5,7 +5,7 @@ import AppColumn from '../components/AppColumn';
 import CheckinTable from '../components/CheckinTable';
 import ComparisonCard from '../components/ComparisonCard';
 import RollingTrendChart from '../components/RollingTrendChart';
-import ProjectChangelog from '../components/ProjectChangelog';
+
 import ContextPanel from '../components/ContextPanel';
 import AwWeeklyChart from '../components/AwWeeklyChart';
 import { getDateStr, getWeekStart, getWeekNumber, ordinalWeekLabel, monthLabel, countCommits } from '../utils';
@@ -20,7 +20,6 @@ export default function OverviewPage() {
   const [tab, setTab] = useState('week');
   const [weekOffset, setWeekOffset] = useState(0);
   const [compareExpanded, setCompareExpanded] = useState(false);
-  const [changelogExpanded, setChangelogExpanded] = useState(false);
 
   const today = new Date();
   const todayStr = getDateStr(today);
@@ -107,7 +106,8 @@ export default function OverviewPage() {
               prevCheckins={appCheckins.filter(c => c.date >= prevStart && c.date < prevEnd)}
               curCommits={countCommits(data.commits, app.name, curStart, curEnd)}
               prevCommits={countCommits(data.commits, app.name, prevStart, prevEnd)}
-              bugs={data.bugs.filter(b => b.app_name === app.name)}
+              curFeatures={data.featuresShipped[app.name]?.[isDaily ? 'daily' : 'weekly'] || 0}
+              prevFeatures={0}
               goals={data.goals.filter(g => g.app_name === app.name)}
               streaks={data.streaks}
               flags={data.flags.filter(f => f.app_name === app.name)}
@@ -129,8 +129,8 @@ export default function OverviewPage() {
             const current = isDaily ? cd.today : cd.this_week;
             const previous = isDaily ? cd.yesterday : cd.last_week;
             const metrics = isDaily
-              ? ['hours', 'commits', 'features_shipped', 'bugs_found', 'bugs_fixed', 'additions', 'deletions']
-              : ['total_hours', 'total_commits', 'features_shipped', 'bugs_found', 'bugs_fixed', 'additions', 'deletions', 'goal_achievement_rate', 'efficiency_score'];
+              ? ['hours', 'commits', 'features_shipped', 'bugs', 'additions', 'deletions']
+              : ['total_hours', 'total_commits', 'features_shipped', 'bugs', 'additions', 'deletions', 'goal_achievement_rate', 'efficiency_score'];
             return (
               <ComparisonCard
                 key={app.name}

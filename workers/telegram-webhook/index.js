@@ -232,7 +232,12 @@ async function tryEveningConfirm(chatId, text, today, env) {
     await upsertStreak(app.id, today, env);
 
     const ga = goalAchieved ? (goalAchieved === 'yes' ? '\u{2705}' : '\u{274C}') : '';
-    results.push(`${APP_EMOJIS[app.name] || ''} *${app.display_name}*: ${hours || '?'}hrs ${ga}`);
+    const { rows: featCount } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+      "SELECT COUNT(*) as cnt FROM changelog_entries WHERE app_id = ? AND type = 'added' AND date = ?",
+      [app.id, today]);
+    const featCnt = parseInt(featCount[0]?.cnt) || 0;
+    const featStr = featCnt > 0 ? ` | ${featCnt} feat` : '';
+    results.push(`${APP_EMOJIS[app.name] || ''} *${app.display_name}*: ${hours || '?'}hrs${featStr} ${ga}`);
   }
 
   if (results.length > 0) {
@@ -253,6 +258,16 @@ async function tryEveningConfirm(chatId, text, today, env) {
         const parts = [];
         if (delta.hours_trend !== 'flat') parts.push(`hours ${delta.hours_delta > 0 ? '+' : ''}${delta.hours_delta}%`);
         if (delta.commits_trend !== 'flat') parts.push(`commits ${delta.commits_delta > 0 ? '+' : ''}${delta.commits_delta}%`);
+        if (delta.features_shipped_trend !== 'flat') parts.push(`features ${delta.features_shipped_delta > 0 ? '+' : ''}${delta.features_shipped_delta}%`);
+        const feat = yToday.features_shipped || 0;
+        if (feat > 0) {
+          const { rows: topFeat } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+            "SELECT description FROM changelog_entries WHERE app_id = ? AND type = 'added' AND date = ? ORDER BY date DESC LIMIT 5",
+            [app.id, today]);
+          if (topFeat.length > 0) {
+            parts.push(`\u{1F4A1} ${topFeat.map(f => f.description).join(', ')}`);
+          }
+        }
         if (parts.length > 0) {
           results.push(`${APP_EMOJIS[app.name] || ''} vs yesterday: ${parts.join(', ')}`);
         }

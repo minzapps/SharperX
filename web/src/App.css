@@ -1144,3 +1144,19 @@ body {
     grid-template-columns: 1fr;
   }
 }
+
+/* ── OC Stats Module ── */
+.chart-section {
+  margin-bottom: 32px;
+}
+.chart-section h2 {
+  font-size: 15px;
+  font-weight: 600;
+  margin-bottom: 12px;
+  color: #ccc;
+}
+.chart-container {
+  background: #1a1a1a;
+  border-radius: 12px;
+  padding: 16px;
+}

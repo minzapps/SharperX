@@ -1,0 +1,9 @@
+name = "sharperx-oc-stats"
+main = "index.js"
+compatibility_date = "2025-04-01"
+
+[vars]
+TURSO_URL = "https://sharperx-minz.aws-us-east-2.turso.io"
+
+[env.production]
+workers_dev = true

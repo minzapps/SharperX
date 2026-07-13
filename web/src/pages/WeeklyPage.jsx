@@ -17,8 +17,7 @@ const METRICS = [
   { key: 'total_hours', label: 'Hours' },
   { key: 'total_commits', label: 'Commits' },
   { key: 'features_shipped', label: 'Features' },
-  { key: 'bugs_found', label: 'Bugs Found' },
-  { key: 'bugs_fixed', label: 'Bugs Fixed' },
+  { key: 'bugs', label: 'Bugs (found/fixed)' },
   { key: 'additions', label: 'Additions' },
   { key: 'deletions', label: 'Deletions' },
   { key: 'goal_achievement_rate', label: 'Goal Rate', suffix: '%' },
@@ -74,10 +73,17 @@ export default function WeeklyPage() {
                 const rows = APPS.map(a => {
                   const cd = data.compareWeek[a.name];
                   if (!cd) return { val: '-', del: null };
-                  const cur = cd.this_week?.[m.key];
-                  const prev = cd.last_week?.[m.key];
-                  const del = cd.delta?.[m.key];
-                  const val = cur != null ? (typeof cur === 'number' ? cur.toFixed(1) : cur) : '-';
+                const cur = cd.this_week?.[m.key];
+              const prev = cd.last_week?.[m.key];
+              const del = cd.delta?.[m.key];
+              let val;
+              if (m.key === 'bugs') {
+                const fCur = cd.this_week?.bugs_found ?? 0;
+                const fPrev = cd.last_week?.bugs_fixed ?? 0;
+                val = `${fCur}/${cd.this_week?.bugs_fixed ?? 0}`;
+              } else {
+                val = cur != null ? (typeof cur === 'number' ? cur.toFixed(1) : cur) : '-';
+              }
                   return { val: val + (m.suffix || ''), del };
                 });
                 return (

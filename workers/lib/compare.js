@@ -56,11 +56,14 @@ export async function getDayMetrics(url, token, appId, date) {
   const c = checkins[0] || {};
   const cm = commits[0] || {};
   const cl = changelog[0] || {};
+  const bf = parseInt(c.bugs_found) || 0;
+  const bfx = parseInt(c.bugs_fixed) || 0;
   return {
     hours: parseFloat(c.focus_hours) || 0,
     commits: parseInt(cm.cnt) || 0,
-    bugs_found: parseInt(c.bugs_found) || 0,
-    bugs_fixed: parseInt(c.bugs_fixed) || 0,
+    bugs_found: bf,
+    bugs_fixed: bfx,
+    bugs: bf + bfx,
     additions: parseInt(cm.additions) || 0,
     deletions: parseInt(cm.deletions) || 0,
     goal_achieved: c.goal_achieved === 1,
@@ -116,7 +119,7 @@ export async function getWeekMetrics(url, token, appId, weekStartDate) {
     }
   }
 
-  total.features_shipped = clCount;
+    total.features_shipped = clCount;
 
   return {
     week_start: weekStartDate,
@@ -124,6 +127,7 @@ export async function getWeekMetrics(url, token, appId, weekStartDate) {
     total_commits: total.commits,
     bugs_found: total.bugs_found,
     bugs_fixed: total.bugs_fixed,
+    bugs: total.bugs_found + total.bugs_fixed,
     additions: total.additions,
     deletions: total.deletions,
     days_active: total.days_active,
@@ -140,7 +144,7 @@ export function calcDelta(current, previous) {
   };
   const trend = (v) => v > 5 ? 'up' : v < -5 ? 'down' : 'flat';
 
-  const fields = ['hours', 'commits', 'bugs_found', 'bugs_fixed', 'additions', 'deletions', 'features_shipped'];
+  const fields = ['hours', 'commits', 'bugs_found', 'bugs_fixed', 'bugs', 'additions', 'deletions', 'features_shipped'];
   const result = {};
   for (const f of fields) {
     const d = delta(current[f] || 0, previous[f] || 0);

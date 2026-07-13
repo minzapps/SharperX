@@ -68,6 +68,21 @@ async function generateWeeklyReport(env) {
       flags: flags.map(f => f.flag_text)
     });
 
+    // Top 5 changelog items this week
+    let changelogText = '';
+    try {
+      const { rows: total } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+        "SELECT COUNT(*) as cnt FROM changelog_entries WHERE app_id = ? AND date >= ? AND date <= ?",
+        [app.id, weekStart, now.toISOString().split('T')[0]]);
+      const totalCL = parseInt(total[0]?.cnt) || 0;
+      const { rows: topCL } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
+        "SELECT type, description FROM changelog_entries WHERE app_id = ? AND date >= ? AND date <= ? ORDER BY date DESC LIMIT 5",
+        [app.id, weekStart, now.toISOString().split('T')[0]]);
+      if (topCL.length > 0) {
+        changelogText = '\n  \u{1F4CB} Changelog (' + totalCL + ' total): ' + topCL.map(c => `[${c.type}] ${c.description}`).join(', ');
+      }
+    } catch (_) {}
+
     telegramText += `${APP_EMOJIS[app.name] || ''} *${app.display_name}*: ${weekData.total_hours}h | ${weekData.total_commits} commits${weekDelta}`;
     if (weekData.bugs_fixed > 0 && weekData.bugs_found > 0) {
       telegramText += ` | ${Math.round((weekData.bugs_fixed / weekData.bugs_found) * 100)}% bugs`;
@@ -76,14 +91,14 @@ async function generateWeeklyReport(env) {
       const top = flags.find(f => f.severity === 'critical') || flags[0];
       telegramText += ` | ${top.flag_text}`;
     }
-    telegramText += '\n';
+    telegramText += changelogText + '\n';
 
     bodyParts.push(`<h2>${app.display_name}</h2>`);
     bodyParts.push('<table border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse">');
     bodyParts.push(`<tr><td>Hours</td><td>${weekData.total_hours}</td></tr>`);
     bodyParts.push(`<tr><td>Commits</td><td>${weekData.total_commits}</td></tr>`);
-    bodyParts.push(`<tr><td>Bugs Found</td><td>${weekData.bugs_found}</td></tr>`);
-    bodyParts.push(`<tr><td>Bugs Fixed</td><td>${weekData.bugs_fixed}</td></tr>`);
+    bodyParts.push(`<tr><td>Bugs</td><td>${weekData.bugs_found}/${weekData.bugs_fixed}</td></tr>`);
+    bodyParts.push(`<tr><td>Features Shipped</td><td>${weekData.features_shipped || 0}</td></tr>`);
     bodyParts.push(`<tr><td>Goal Achievement</td><td>${weekData.goal_rate}%</td></tr>`);
     if (flags.length > 0) {
       bodyParts.push(`<tr><td>Flags</td><td>${flags.map(f => `${f.flag_text}`).join('<br>')}</td></tr>`);
@@ -91,6 +106,9 @@ async function generateWeeklyReport(env) {
     bodyParts.push('</table>');
     bodyParts.push('<hr>');
   }
+
+  // Dashboard link
+  telegramText += `\n\u{1F517} [View full SharperX](${env.DASHBOARD_URL || 'https://sharperx.pages.dev'})\n`;
 
   // Send telegram milestone prompt
   telegramText += `\nUpdate milestones:\n`;
