@@ -101,12 +101,24 @@ DESKTOP_MODELS=$(echo "$DESKTOP_RESP" | python3 -c "import json,sys; print(json.
 echo "[ai-stats] ✅ Claude Desktop: $DESKTOP_MODELS models, $DESKTOP_TOKENS tokens, \$$DESKTOP_COST"
 
 # ═══════════════════════════════════════
-# 4. Telegram notification
+# 4. Codex CLI (via tokscale)
+# ═══════════════════════════════════════
+CODEX_JSON=$(tokscale models --json --client codex --today --hide-zero 2>/dev/null || echo '{}')
+CODEX_RESP=$(ingest_source "$WORKER_URL" "$OC_STATS_API_KEY" "$TODAY" "codex" "$CODEX_JSON")
+CODEX_COST=$(echo "$CODEX_RESP" | python3 -c "import json,sys; print(json.load(sys.stdin).get('cost',0))" 2>/dev/null || echo "0")
+CODEX_TOKENS=$(echo "$CODEX_RESP" | python3 -c "import json,sys; print(json.load(sys.stdin).get('tokens',0))" 2>/dev/null || echo "0")
+CODEX_MODELS=$(echo "$CODEX_RESP" | python3 -c "import json,sys; print(json.load(sys.stdin).get('model_count',0))" 2>/dev/null || echo "0")
+CODEX_TOP=$(echo "$CODEX_RESP" | python3 -c "import json,sys; print(json.dumps(json.load(sys.stdin).get('top_models',[])))" 2>/dev/null || echo "[]")
+echo "[ai-stats] ✅ Codex CLI: $CODEX_MODELS models, $CODEX_TOKENS tokens, \$$CODEX_COST"
+
+# ═══════════════════════════════════════
+# 5. Telegram notification
 # ═══════════════════════════════════════
 if [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ]; then
   TELEGRAM_MSG=$(OC_COST="$OC_COST" OC_TOKENS="$OC_TOKENS" OC_MODELS="$OC_MODELS" OC_TOP="$OC_TOP" \
     CLAUDE_COST="$CLAUDE_COST" CLAUDE_TOKENS="$CLAUDE_TOKENS" CLAUDE_MODELS="$CLAUDE_MODELS" CLAUDE_TOP="$CLAUDE_TOP" \
     DESKTOP_COST="$DESKTOP_COST" DESKTOP_TOKENS="$DESKTOP_TOKENS" DESKTOP_MODELS="$DESKTOP_MODELS" \
+    CODEX_COST="$CODEX_COST" CODEX_TOKENS="$CODEX_TOKENS" CODEX_MODELS="$CODEX_MODELS" CODEX_TOP="$CODEX_TOP" \
     TODAY="$TODAY" python3 -c "
 import json, os
 
@@ -137,9 +149,12 @@ cl_tokens = float(os.environ['CLAUDE_TOKENS'])
 cl_models = int(os.environ['CLAUDE_MODELS'])
 dt_tokens = float(os.environ['DESKTOP_TOKENS'])
 dt_models = int(os.environ['DESKTOP_MODELS'])
+cx_cost = float(os.environ['CODEX_COST'])
+cx_tokens = float(os.environ['CODEX_TOKENS'])
+cx_models = int(os.environ['CODEX_MODELS'])
 
-total_cost = oc_cost + cl_cost
-total_tokens = oc_tokens + cl_tokens + dt_tokens
+total_cost = oc_cost + cl_cost + cx_cost
+total_tokens = oc_tokens + cl_tokens + dt_tokens + cx_tokens
 
 sections = []
 if oc_models > 0:
@@ -154,6 +169,11 @@ if cl_models > 0:
 
 if dt_models > 0:
     sections.append('\U0001f5a5 *Claude Desktop* — ' + fmt(dt_tokens) + ' tokens')
+
+if cx_models > 0:
+    sections.append('\U0001f4a1 *Codex CLI* — ' + fmt(cx_tokens) + ' tokens (' + fmt_cost(cx_cost) + ')')
+    ml = model_lines(os.environ['CODEX_TOP'])
+    if ml: sections.append(ml)
 
 today = os.environ['TODAY']
 header = '\U0001f916 *AI Stats — ' + today + '*\n' + fmt(total_tokens) + ' tokens | ' + fmt_cost(total_cost)
