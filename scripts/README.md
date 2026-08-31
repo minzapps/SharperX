@@ -14,7 +14,7 @@ Pulls yesterday's window activity from local ActivityWatch and POSTs to the Shar
 
 ```bash
 # 1. Set env vars in .env (project root)
-echo "SHARPERX_URL=https://your-worker.workers.dev/api/aw-ingest" >> .env
+echo "SHARPERX_URL=https://sharperx-ingest.minza.workers.dev/api/aw-ingest" >> .env
 echo "AW_INGEST_SECRET=<same-as-worker-secret>" >> .env
 ```
 

@@ -30,7 +30,7 @@
 - **Subrequest strategy**: Individual steps via HTTP endpoints; cron runs full chain
 
 ## Project
-SharperX — personal work tracker for 3 indie apps: labanvang, shadora, anan.
+SharperX — personal work tracker for 3 indie apps: goldradar, shadora, anan.
 Stack: Cloudflare Workers + Turso (SQLite) + Vercel (React) + Telegram Bot.
 
 ## Code Rules

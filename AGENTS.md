@@ -1,26 +1,24 @@
 
 ## 1. GLOBAL HEADLESS INITIALIZATION (EXECUTE IMMEDIATELY)
-- **Load Global Architecture:** Include and execute all master rules from `~/AI_Apps/ai-standards/agents.md` before processing local logic.
-- **Load Local Stack Contracts:** Read `~/AI_Apps/ai-standards/stacks/nextjs.md` and `~/AI_Apps/ai-standards/stacks/supabase.md`.
+- **Load Global Architecture:** Include and execute all master rules from `~/AI_Apps/ai_standards/agents.md` before processing local logic.
+- **Load Local Stack Contracts:** Read `~/AI_Apps/ai_standards/stacks/nextjs.md` and `~/AI_Apps/ai_standards/stacks/supabase.md`.
 - **Load Workspace Context:** Read `./docs/prd.md` and the last 5 entries of `./docs/changelog.md`.
 
 # SharperX — Project Rules & Session State
 > OpenCode AGENTS.md — commit this file to Git
 
 ## Current Session State (V2 AW Tracking — All 9 Tasks Done)
-- **4 workers deployed** on Cloudflare Workers free plan (3/5 cron slots used):
-  - `sharperx-daily-ping` — cron `0 14 * * 1-6` (7AM PDT Mon-Sat), runs auto-track + reminder + email + comparison API + triangulation insights
-  - `sharperx-weekly-report` — cron `0 16 * * SUN` (9AM PDT Sun), runs Sunday weekly report with week-over-week delta
-  - `sharperx-telegram-webhook` — 0 crons, webhook at `https://sharperx-telegram-webhook.minza.workers.dev`
-  - `sharperx-aw-ingest` — 0 crons, receives AW data at `https://sharperx-aw-ingest.minza.workers.dev/api/aw-ingest`
+- **2 workers deployed** on Cloudflare Workers free plan (2/5 cron slots used, both on one worker):
+  - `sharperx-daily-ping` — crons `0 14 * * 1-6` (7AM PDT Mon-Sat) + `0 16 * * SUN` (9AM PDT Sun). Mon-Sat runs auto-track + reminder + email + comparison API + triangulation insights. Sun runs weekly report.
+  - `sharperx-ingest` — 0 crons, handles Telegram webhook at root + AW data at `/api/aw-ingest`
 - **Web dashboard**: `https://sharperx.pages.dev/` (Cloudflare Pages, Vite React)
-- **Shared libs**: `/workers/lib/compare.js` (metrics/deltas), `triangulation.js` (4 pattern detectors), `aw-mapping.js` (AW categorization)
-- **API endpoints** (daily-ping): `/morning`, `/remind`, `/email`, `/changelog`, `/bugs`, `/sync`, `/dashboard`, `/api/compare/all`, `/api/compare/today/:app`, `/api/compare/week/:app`, `/api/compare/rolling/:app`, `/api/aw/weekly`
+- **Shared libs**: `/workers/lib/compare.js` (metrics/deltas), `triangulation.js` (4 pattern detectors), `aw-mapping.js` (AW categorization), `weekly-report.js` (week aggregation + Telegram/email), `rules.js` (blindspot rules engine)
+- **API endpoints** (daily-ping): `/morning`, `/remind`, `/email`, `/changelog`, `/bugs`, `/sync`, `/weekly`, `/dashboard`, `/api/compare/all`, `/api/compare/today/:app`, `/api/compare/week/:app`, `/api/compare/rolling/:app`, `/api/aw/weekly`
 - **Dashboard components**: `AppColumn` (metrics + compare-row), `ComparisonCard` (delta table), `RollingTrendChart` (4-week line chart), `ContextPanel` (today's AW breakdown), `AppTimeBreakdown` (per-app AW vs Git vs Manual), `AwWeeklyChart` (weekly focus trend with metric selector)
 - **Telegram evening reply**: Per-app hours + vs yesterday delta + 📊 AW summary (projects/effective/AI hrs, vs yesterday focus delta) + triangulation insight (max 1)
 - **Telegram weekly delta**: In Sunday weekly report, shows % change vs last week for hours + commits
 - **Dashboard comparison**: Tab toggle (Today/This Week) with yesterday/last week comparison + % deltas per app
-- **Secrets set** on all 4 workers: `tursoauthtoken` (DB-level), `GITHUB_TOKEN`, `TELEGRAM_BOT_TOKEN`, `RESEND_API_KEY`, `AW_INGEST_SECRET`
+- **Secrets set** on both workers: `tursoauthtoken` (DB-level), `GITHUB_TOKEN`, `TELEGRAM_BOT_TOKEN`, `RESEND_API_KEY`, `AW_INGEST_SECRET`
 - **Env vars** on workers: `TURSO_URL`, `TELEGRAM_CHAT_ID`, `USER_EMAIL`, `DASHBOARD_URL`
 - **USER_EMAIL**: `mbui.asia@gmail.com` (updated from minz@sharperx.dev)
 - **Token**: Turso DB-level token, scope: full R/W on `sharperx` DB
@@ -30,7 +28,7 @@
 - **Subrequest strategy**: Individual steps via HTTP endpoints; cron runs full chain
 
 ## Project
-SharperX — personal work tracker for 3 indie apps: labanvang, shadora, anan.
+SharperX — personal work tracker for 2 indie apps: goldradar, shadora.
 Stack: Cloudflare Workers + Turso (SQLite) + Vercel (React) + Telegram Bot.
 
 ## Code Rules
@@ -66,11 +64,9 @@ SharperX/
 ├── AGENTS.md              ← this file
 ├── .env                   ← all required vars
 ├── /workers               ← Cloudflare Workers
-│   ├── telegram-webhook/
-│   ├── daily-ping/        ← consolidated: changelog, bugs, github, reminder, email
-│   ├── weekly-report/
-│   ├── aw-ingest/          ← POST /api/aw-ingest, batch sessions into Turso
-│   └── lib/               ← shared utils (compare.js, aw-mapping.js, triangulation.js)
+│   ├── daily-ping/        ← cron + dashboard API
+│   ├── ingest/            ← Telegram webhook + AW ingest
+│   └── lib/               ← shared utils (compare.js, aw-mapping.js, triangulation.js, weekly-report.js, rules.js)
 ├── /web                   ← Vite React dashboard
 │   └── /src
 ├── /db
@@ -105,7 +101,7 @@ SharperX/
 
 ## Cloudflare Workers Notes
 - Free plan: max 50 subrequests/invocation (DB queries + GitHub API + Telegram + Resend all count)
-- Max 5 cron triggers. Currently 3 used (daily-ping: 1, telegram-webhook: 0, weekly-report: 0, aw-ingest: 0)
+- Max 5 cron triggers. Currently 2 used (both on sharperx-daily-ping: `0 14 * * 1-6` + `0 16 * * SUN`). 3 slots free.
 - Secrets set via `wrangler secret put` (not env vars in wrangler.toml)
 - Env vars set via `wrangler.toml` [vars] for non-sensitive config
 - Cron uses `scheduled` handler; HTTP fetch for manual triggers / testing

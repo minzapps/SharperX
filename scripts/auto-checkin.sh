@@ -2,7 +2,7 @@
 # Auto check-in script — scans projects for commits, auto-generates check-ins.
 #
 # Modes:
-#   Local mode  — scans 3 project folders (Labanvang, shadora, anan)
+#   Local mode  — scans 2 project folders (GoldRadar, shadora)
 #   CI mode     — uses weekday to pick app, reads current repo git log
 #
 # Usage:
@@ -148,11 +148,10 @@ print('  📨 GitHub activity summary sent')
   fi
 else
   # ── Local mode: scan 3 project folders ────────────
-  PROJECT_APPS=("labanvang" "shadora" "anan")
+  PROJECT_APPS=("shadora" "goldradar")
   PROJECT_DIRS=(
-    "/Users/minz/AI_Apps/Labanvang"
     "/Users/minz/AI_Apps/shadora"
-    "/Users/minz/AI_Apps/anan"
+    "/Users/minz/AI_Apps/GoldRadar"
   )
 
   for i in "${!PROJECT_APPS[@]}"; do

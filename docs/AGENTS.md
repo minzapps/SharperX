@@ -2,7 +2,7 @@
 > OpenCode AGENTS.md — commit this file to Git
 
 ## Project
-Solo indie hacker tracker. Monitors 3 apps: labanvang, shadora, anan.
+Solo indie hacker tracker. Monitors 2 apps: goldradar, shadora.
 Stack: Cloudflare Workers + Turso (SQLite) + Vercel (React) + Telegram Bot.
 
 ## Code Rules

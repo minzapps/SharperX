@@ -59,9 +59,8 @@ RULES
 )
 
 PROJECTS=(
-  "/Users/minz/AI_Apps/Labanvang"
+  "/Users/minz/AI_Apps/GoldRadar"
   "/Users/minz/AI_Apps/shadora"
-  "/Users/minz/AI_Apps/anan"
 )
 
 echo "===== SharperX — Update AGENTS.md ====="

@@ -1,7 +1,7 @@
 /**
- * Daily Ping Worker — SharperX V1 (Consolidated Engine)
- * 9PM: runs auto-track (changelog, bugs, github sync), evening reminder, daily email.
- * 9AM removed to save cron slot.
+ * SharperX Cron Worker — V2 (Merged)
+ * Mon-Sat 7AM PDT: runs auto-track (changelog, bugs, github sync), evening reminder, daily email.
+ * Sun 9AM PDT: generates weekly report (Telegram + email).
  * Input: ScheduledEvent
  * Output: Telegram + email
  */
@@ -9,29 +9,33 @@
 import { getDayMetrics, getWeekMetrics, getRollingWeeks, calcDelta, getMonday } from '../lib/compare.js';
 import { triangulate } from '../lib/triangulation.js';
 import { runRules } from '../lib/rules.js';
+import { generateWeeklyReport } from '../lib/weekly-report.js';
 
 const SECTIONS = { '### Added': 'added', '### Fixed': 'fixed', '### Changed': 'changed', '### Next': 'next' };
 const FIX_KEYWORDS = /\b(fix|bug|hotfix|patch|bugfix)\b/i;
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const APPS = [
-  { name: 'labanvang', display: 'Labanvang', emoji: '\u{1F7E1}' },
   { name: 'shadora', display: 'Shadora', emoji: '\u{1F311}' },
-  { name: 'anan', display: 'Anan', emoji: '\u{1F3E5}' }
+  { name: 'goldradar', display: 'GoldRadar', emoji: '\u{1F7E1}' },
 ];
 
 export default {
   async scheduled(event, env) {
     try {
       const now = new Date();
-      const hour = now.getUTCHours();
-
-      if (hour < 6) {
-        await sendMorning(env);
+      const dayOfWeek = now.getUTCDay();
+      if (dayOfWeek === 0) {
+        await generateWeeklyReport(env);
       } else {
-        await runEvening(env);
+        const hour = now.getUTCHours();
+        if (hour < 6) {
+          await sendMorning(env);
+        } else {
+          await runEvening(env);
+        }
       }
     } catch (err) {
-      console.error(`${new Date().toISOString()} daily-ping error: ${err.message}`);
+      console.error(`${new Date().toISOString()} cron error: ${err.message}`);
     }
   },
 
@@ -253,7 +257,12 @@ export default {
         });
       }
 
-      return new Response('SharperX daily-ping. Use /morning /remind /email /changelog /bugs /sync /dashboard /api/compare/* /api/aw/context', { status: 200, headers: corsHeaders });
+      if (path === '/weekly') {
+        const result = await generateWeeklyReport(env);
+        return new Response(JSON.stringify(result), { status: 200, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } });
+      }
+
+      return new Response('SharperX cron. Use /morning /remind /email /changelog /bugs /sync /weekly /dashboard /api/compare/* /api/aw/context', { status: 200, headers: corsHeaders });
     } catch (err) {
       console.error(`${new Date().toISOString()} daily-ping fetch error: ${err.message}`);
       const body = JSON.stringify({ error: err.message, stack: err.stack });
@@ -339,7 +348,7 @@ async function parseAllChangelogs(env) {
   );
   for (const app of apps) {
     try {
-      const content = await fetchGitHubFile(app.github_repo, 'CHANGELOG.md', env.GITHUB_TOKEN);
+      const content = await fetchGitHubFile(app.github_repo, 'docs/CHANGELOG.md', env.GITHUB_TOKEN);
       if (!content) continue;
       const entries = parseChangelog(content);
       const today = new Date().toISOString().split('T')[0];
@@ -392,7 +401,7 @@ async function parseAllBugs(env) {
   );
   for (const app of apps) {
     try {
-      const content = await fetchGitHubFile(app.github_repo, 'BUGS.md', env.GITHUB_TOKEN);
+      const content = await fetchGitHubFile(app.github_repo, 'docs/BUGS.md', env.GITHUB_TOKEN);
       if (!content) continue;
       const parsed = parseBugsMd(content);
       const { rows: existing } = await queryTurso(

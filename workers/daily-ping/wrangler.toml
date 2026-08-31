@@ -3,7 +3,7 @@ main = "index.js"
 compatibility_date = "2025-04-01"
 
 [triggers]
-crons = ["0 14 * * 1-6"]
+crons = ["0 14 * * 1-6", "0 16 * * SUN"]
 
 [vars]
 TURSO_URL = "https://sharperx-minz.aws-us-east-2.turso.io"

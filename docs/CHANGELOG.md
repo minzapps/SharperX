@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.0] — 2026-07-24
+
+### Changed
+- Merged cron triggers: daily-ping + weekly-report into single `sharperx-daily-ping` worker (2 crons on 1 worker, 3/5 slots free)
+- Extracted `generateWeeklyReport` into `workers/lib/weekly-report.js` shared lib
+- Deleted standalone `sharperx-weekly-report` worker
+- Merged telegram-webhook + aw-ingest into single `sharperx-ingest` worker (2 workers total now)
+
 ## [0.1.0] — 2026-06-29
 
 ### Added

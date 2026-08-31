@@ -1,32 +1,16 @@
 /**
- * Weekly Report Worker — SharperX V1
- * Runs Sunday 9AM. Aggregates the week, prompts for milestones,
- * generates full report, sends Telegram brief + email.
- * Input: ScheduledEvent
- * Output: Telegram + Email report
+ * Weekly Report Generator — SharperX V2
+ * Extracted from weekly-report worker. Called by the merged cron worker.
+ * Input: env (secrets + vars)
+ * Output: Telegram brief + Email report + DB inserts
  */
 
+import { getWeekMetrics, calcDelta, calcEfficiencyScore } from './compare.js';
+
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const APP_EMOJIS = { labanvang: '\u{1F7E1}', shadora: '\u{1F311}', anan: '\u{1F3E5}' };
-const APP_DISPLAY = { labanvang: 'Labanvang', shadora: 'Shadora', anan: 'Anan' };
-import { getWeekMetrics, calcDelta, calcEfficiencyScore } from '../lib/compare.js';
+const APP_EMOJIS = { shadora: '\u{1F311}', goldradar: '\u{1F7E1}' };
 
-export default {
-  async scheduled(event, env) {
-    try {
-      await generateWeeklyReport(env);
-    } catch (err) {
-      console.error(`${new Date().toISOString()} weekly-report error: ${err.message}`);
-    }
-  },
-
-  async fetch(request, env) {
-    const result = await generateWeeklyReport(env);
-    return new Response(JSON.stringify(result), { status: 200 });
-  }
-};
-
-async function generateWeeklyReport(env) {
+export async function generateWeeklyReport(env) {
   const now = new Date();
   const dayOfWeek = now.getDay();
   const monday = new Date(now - (dayOfWeek === 0 ? 6 : dayOfWeek - 1) * 86400000);
@@ -36,8 +20,7 @@ async function generateWeeklyReport(env) {
 
   const { rows: apps } = await queryTurso(
     env.TURSO_URL, env.tursoauthtoken,
-    'SELECT id, name, display_name FROM apps',
-    []
+    'SELECT id, name, display_name FROM apps', []
   );
 
   const summaries = [];
@@ -49,7 +32,6 @@ async function generateWeeklyReport(env) {
     const lastWeekData = await getWeekData(app, lastWeekStart, monday, env);
     const flags = await getActiveFlags(app, env);
 
-    // Week-over-week delta
     let weekDelta = '';
     try {
       const thisWeek = await getWeekMetrics(env.TURSO_URL, env.tursoauthtoken, app.id, weekStart);
@@ -68,7 +50,6 @@ async function generateWeeklyReport(env) {
       flags: flags.map(f => f.flag_text)
     });
 
-    // Top 5 changelog items this week
     let changelogText = '';
     try {
       const { rows: total } = await queryTurso(env.TURSO_URL, env.tursoauthtoken,
@@ -107,10 +88,7 @@ async function generateWeeklyReport(env) {
     bodyParts.push('<hr>');
   }
 
-  // Dashboard link
   telegramText += `\n\u{1F517} [View full SharperX](${env.DASHBOARD_URL || 'https://sharperx.pages.dev'})\n`;
-
-  // Send telegram milestone prompt
   telegramText += `\nUpdate milestones:\n`;
   for (const app of apps) {
     telegramText += `${app.name}_milestone: [0-100]\n`;
@@ -123,7 +101,6 @@ async function generateWeeklyReport(env) {
 
   await sendEmail(subject, html, env);
 
-  // Store weekly report in DB
   for (const app of apps) {
     const s = summaries.find(x => x.name === app.name);
     if (!s) continue;
@@ -194,13 +171,9 @@ async function sendTelegram(env, text) {
 
 async function sendEmail(subject, html, env) {
   if (!env.RESEND_API_KEY) return;
-
   const resp = await fetch('https://api.resend.com/emails', {
     method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${env.RESEND_API_KEY}`,
-      'Content-Type': 'application/json'
-    },
+    headers: { 'Authorization': `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       from: 'SharperX <reports@sharperx.dev>',
       to: env.USER_EMAIL || 'minz@sharperx.dev',
@@ -208,7 +181,6 @@ async function sendEmail(subject, html, env) {
       html
     })
   });
-
   if (!resp.ok) {
     const err = await resp.text();
     console.error(`${new Date().toISOString()} weekly-report: Resend error ${resp.status}: ${err}`);
@@ -218,10 +190,7 @@ async function sendEmail(subject, html, env) {
 async function queryTurso(url, token, sql, params) {
   const resp = await fetch(url, {
     method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${token}`,
-      'Content-Type': 'application/json'
-    },
+    headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ statements: [{ q: sql, params }] })
   });
   const data = await resp.json();
@@ -229,9 +198,5 @@ async function queryTurso(url, token, sql, params) {
   if (result.error) throw new Error(result.error.message || JSON.stringify(result.error));
   const cols = result.results?.columns || [];
   const rows = result.results?.rows || [];
-  return { rows: rows.map(r => {
-    const obj = {};
-    cols.forEach((col, i) => { obj[col] = r[i] ?? null; });
-    return obj;
-  })};
+  return { rows: rows.map(r => { const obj = {}; cols.forEach((col, i) => { obj[col] = r[i] ?? null; }); return obj; }) };
 }

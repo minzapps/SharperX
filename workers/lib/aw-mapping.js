@@ -1,9 +1,8 @@
 const IGNORE_APPS = ['loginwindow', 'ScreenSaverEngine'];
 
 const PROJECT_KEYWORDS = {
-  labanvang: ['labanvang', 'laban-vang', 'labanVang', 'la ban vang', 'lbv', 'labanvang.app'],
+    goldradar: ['goldradar', 'gold-radar', 'goldRadar', 'gold radar', 'gr', 'goldradar.app'],
   shadora: ['shadora', 'minzapps/shadora', 'macro radar', 'macroradar'],
-  anan: ['anan'],
   sharperx: ['sharperx', 'sharperx.com', 'sharperx.pages', 'opencode', 'activitywatch', 'turso']
 };
 

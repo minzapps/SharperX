@@ -32,9 +32,9 @@ Generate at https://github.com/settings/tokens with `repo` (read-only) scope →
 ### 4. Update Repos in DB
 
 ```bash
-turso db shell sharperx "UPDATE apps SET github_repo = 'your-username/labanvang' WHERE name = 'labanvang'"
+turso db shell sharperx "UPDATE apps SET github_repo = 'your-username/goldradar' WHERE name = 'goldradar'"
 turso db shell sharperx "UPDATE apps SET github_repo = 'your-username/shadora' WHERE name = 'shadora'"
-turso db shell sharperx "UPDATE apps SET github_repo = 'minzapps/anan' WHERE name = 'anan'"
+
 ```
 
 ### 5. Local Development
@@ -79,7 +79,7 @@ cd web && npm install && npm run build && vercel deploy --prod
 The script `scripts/auto-checkin.sh` scans your projects for commits and auto-generates check-ins in Turso. Also checks for CHANGELOG.md, ROADMAP.md, BUGS.md, FIXES.md — if missing, notifies via Telegram.
 
 Modes:
-- **Local** — scans 3 project folders (Labanvang, shadora, anan) → creates check-ins
+- **Local** — scans 2 project folders (GoldRadar, shadora) → creates check-ins
 - **CI** — scans SharperX repo commits → sends Telegram summary (no app guess)
 
 Run locally:
